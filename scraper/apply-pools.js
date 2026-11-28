@@ -26,13 +26,14 @@ const readText = (file) => fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
 // 純函式：{ pools (編號), roster, elements (elements.json), overrides (name-overrides.json), items } → 要寫的內容與說明
 function applyPools({ pools, roster, elements, overrides, items, flags }) {
     const table = (elements && elements.elements) || {};
-    const problems = R.indexRoster(roster).problems;
+    const { byKey, problems } = R.indexRoster(roster);
     if (problems.length) throw new Error('角色名冊有問題：\n' + problems.join('\n'));
     const fromRoster = R.rosterOverrides(roster);
     const all = {
         ...(overrides || {}),
         global: { ...fromRoster.global, ...((overrides && overrides.global) || {}) },
         pools: { ...fromRoster.pools, ...((overrides && overrides.pools) || {}) },
+        rosterKeys: new Set(byKey.keys()),
         // 名冊的類別 { 比對用名稱: kind }：新系列轉蛋判斷哪些角色是限定 (角色頁標過的以名冊為準)；屬性表 (常駐等) 的名稱算 regular
         kinds: {
             ...Object.fromEntries(Object.keys((elements && elements.elements) || {}).map((n) => [poolKey(n), 'regular'])),
@@ -51,6 +52,9 @@ function applyPools({ pools, roster, elements, overrides, items, flags }) {
     const converted = R.poolsToIds(result.data, withElements.data);
     // 進了卡池 (名冊) 的名稱從屬性表拿掉，屬性帶進名冊
     const moved = R.moveRosterElements(converted.data, withElements.table);
+    const rosterNames = R.indexRoster(moved.data).byKey;
+    const tableKeys = new Set(Object.keys(moved.table).map(poolKey));
+    const regulars = result.regulars.filter((name) => !rosterNames.has(poolKey(name)) && !tableKeys.has(poolKey(name)));
     result.flags.push(...merged.flags, ...(Array.isArray(flags) ? flags : []));
 
     const added = [...converted.added, ...withElements.added];
@@ -61,10 +65,11 @@ function applyPools({ pools, roster, elements, overrides, items, flags }) {
     }
     if (withElements.filled) lines.push(...(added.length ? [] : ['### 角色名冊', '']), `- 補上 ${withElements.filled} 個角色的屬性`);
     if (withElements.others) lines.push(...(added.length || withElements.filled ? [] : ['### 角色名冊', '']), `- 屬性表（elements.json，名冊以外的角色）補上 ${withElements.others} 個名稱的屬性`);
+    if (regulars.length) lines.push(...(lines.length ? [] : ['### 角色名冊', '']), `- 屬性表（elements.json）記下 ${regulars.length} 個新系列的常駐角色：${regulars.join('、')}`);
     return {
         poolsText: formatPoolsJson(converted.pools),
         rosterText: R.formatRoster(moved.data),
-        elementsText: formatElements({ ...(elements || {}), elements: moved.table }),
+        elementsText: formatElements({ ...(elements || {}), elements: { ...moved.table, ...Object.fromEntries(regulars.map((name) => [name, ''])) } }),
         report: describePoolChanges(result) + (lines.length ? lines.join('\n') + '\n' : ''),
         changes: result.changes.length, added: added.length, flags: result.flags.length
     };

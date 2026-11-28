@@ -9,6 +9,18 @@
 (function (root) {
     'use strict';
 
+    const { poolKey } = (typeof module !== 'undefined' && module.exports) ? require('../pools.js') : root.CharacterPools;
+    const Roster = (typeof module !== 'undefined' && module.exports) ? require('../roster.js') : root.Roster;
+
+    // 修正名稱時用名冊的正式名稱，其次用屬性表或剛標成常駐的寫法。
+    function findNameFixTarget(name, roster, elementTable, regulars) {
+        const key = poolKey(name);
+        if (!key) return '';
+        const character = Roster.findCharacter(roster, name);
+        if (character) return character.name;
+        return [...Object.keys(elementTable || {}), ...(regulars || [])].find((n) => poolKey(n) === key) || '';
+    }
+
     // 寶珠紀錄的「獲得角色」是寶珠數量，不是角色
     const SKIP_TAGS = ['orb'];
 
@@ -245,7 +257,7 @@
     const api = {
         SKIP_TAGS, stripTag, baseNameOf, parseGachaCharacters, normalizeName, buildAliasMap,
         listAccounts, buildCatalog, sortCatalog, filterByQuery, differsByOneCjk, findSimilarNames,
-        poolOf, charactersInNotes
+        poolOf, charactersInNotes, findNameFixTarget
     };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     else root.Catalog = api;

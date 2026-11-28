@@ -18,7 +18,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     const {
         buildAliasMap, buildCatalog, listAccounts, sortCatalog, filterByQuery, findSimilarNames,
-        poolOf
+        poolOf, findNameFixTarget
     } = window.Catalog;
     const { buildLimitedLookup, readNameFixes, resolveName, isDistinct, isPeriodPool, poolKey } = window.CharacterPools;
     const Roster = window.Roster;
@@ -57,6 +57,7 @@ document.addEventListener('DOMContentLoaded', () => {
         editBtn: $('edit-mode-btn'),
         issueFilter: $('issue-filter'),
         rosterNames: $('roster-names'),
+        fixNames: $('fix-names'),
         poolNames: $('pool-names')
     };
 
@@ -437,6 +438,22 @@ document.addEventListener('DOMContentLoaded', () => {
         return Roster.readEdits(roster && roster.edits).regulars.some((n) => poolKey(n) === key);
     }
 
+    function updateFixNames() {
+        const names = [...(roster ? roster.data.characters.map((c) => c.name) : []),
+            ...Object.keys(elementTable), ...Roster.readEdits(roster && roster.edits).regulars];
+        const seen = new Set();
+        const options = [];
+        names.forEach((name) => {
+            const key = poolKey(name);
+            if (!key || seen.has(key)) return;
+            seen.add(key);
+            const option = el('option');
+            option.value = name;
+            options.push(option);
+        });
+        els.fixNames.replaceChildren(...options);
+    }
+
     function setRoster(next) {
         roster = next;
         rosterSimilar = null;
@@ -445,6 +462,7 @@ document.addEventListener('DOMContentLoaded', () => {
             o.value = c.name;
             return o;
         }));
+        updateFixNames();
     }
 
     // 存一個修改；成功後卡池的名稱和屬性顏色也跟著更新
@@ -479,9 +497,10 @@ document.addEventListener('DOMContentLoaded', () => {
         const data = roster.data;
         const filter = els.issueFilter.value;
         if (filter === 'outside') {
-            const all = Roster.outsideRows(data, roster.edits, elementTable);
+            const unfixed = ({ character }) => fixedName(character.name) === character.name;
+            const all = Roster.outsideRows(data, roster.edits, elementTable).filter(unfixed);
             const search = els.search.value;
-            const shown = poolKey(search) ? Roster.outsideRows(data, roster.edits, elementTable, search) : all;
+            const shown = poolKey(search) ? Roster.outsideRows(data, roster.edits, elementTable, search).filter(unfixed) : all;
             els.summary.textContent = `名冊以外的角色 ${all.length} 隻`
                 + (shown !== all ? `（符合條件 ${shown.length} 隻）` : '');
             showRosterRows(shown);
@@ -645,21 +664,45 @@ document.addEventListener('DOMContentLoaded', () => {
         form.appendChild(actions);
         if (c.id) form.appendChild(renderPoolEditor(c, error));
 
-        // 這隻其實是另一隻角色：併成對方的別名或形態
+        // 這隻其實是另一隻角色：併成對方的別名或形態，或修正抽卡紀錄的名稱。
         const target = el('input', 'form-control form-control-sm');
         target.type = 'text';
         target.placeholder = '輸入那隻角色的名稱';
-        target.setAttribute('list', 'roster-names');
-        const as = selectOf([['alias', '是它的別名（另一種寫法）'], ['form', '是它進化後的形態']], 'alias');
+        target.setAttribute('list', c.missing ? 'fix-names' : 'roster-names');
+        const choices = [['alias', '是它的別名（另一種寫法）'], ['form', '是它進化後的形態']];
+        if (c.missing) choices.push(['fix', '打錯或簡寫（抽卡紀錄改成正確名稱）']);
+        const as = selectOf(choices, 'alias');
         const mergeRow = el('div', 'roster-merge');
-        mergeRow.append(target, as, smallButton('合併過去', 'btn-outline-danger', () => {
+        const action = smallButton('合併過去', 'btn-outline-danger', () => {
             error.textContent = '';
+            if (as.value === 'fix') {
+                // 瀏覽器還留著舊版 catalog.js 時 (剛更新的幾分鐘) 沒有這個函式
+                if (!findNameFixTarget) { error.textContent = '網頁剛更新，請重新整理（Ctrl+F5）再試一次'; return; }
+                const to = findNameFixTarget(target.value, roster.data, elementTable, Roster.readEdits(roster.edits).regulars);
+                const fromKey = poolKey(c.name);
+                if (poolKey(target.value) === fromKey || (to && poolKey(to) === fromKey)) {
+                    error.textContent = '和原本的名稱一樣';
+                    return;
+                }
+                if (!to) { error.textContent = '名冊和屬性表都沒有這個名稱，請先確認寫法'; return; }
+                if (confirm(confirmRenameText(c.name, to))) saveNameFix({ type: 'rename', from: c.name, to }, to);
+                return;
+            }
             const into = Roster.findCharacter(roster.data, target.value);
             if (!into || !into.id) { error.textContent = '名冊裡找不到這個名稱（還沒編號的新角色不能當合併的對象）'; return; }
             if (!confirm(`把「${c.name}」併成「${into.name}」的${as.value === 'form' ? '形態' : '別名'}？\n\n合併後「${c.name}」不再是獨立的角色，卡池裡用到它的地方都會換成「${into.name}」。合併不能直接復原。`)) return;
             saveRosterOp({ type: 'merge', from: c.id || undefined, fromName: c.name, into: into.id, as: as.value }, into.name, error);
-        }));
-        form.appendChild(labeled('這隻其實是另一隻角色', mergeRow, '合併後不能直接復原'));
+        });
+        mergeRow.append(target, as, action);
+        const mergeBox = labeled('這隻其實是另一隻角色', mergeRow, '合併後不能直接復原');
+        const hint = mergeBox.querySelector('.hint');
+        as.addEventListener('change', () => {
+            const fix = as.value === 'fix';
+            action.textContent = fix ? '改成正確名稱' : '合併過去';
+            hint.textContent = fix ? ' 所有人的紀錄會改，可取消修正但已改好的紀錄不會改回來' : ' 合併後不能直接復原';
+            error.textContent = '';
+        });
+        form.appendChild(mergeBox);
         form.appendChild(error);
         return form;
     }
@@ -774,6 +817,7 @@ document.addEventListener('DOMContentLoaded', () => {
     // 瀏覽器還留著舊版 common.js 時 (剛更新的幾分鐘) 沒有這個函式：當成屬性表是空的
     (S.loadElementTable ? S.loadElementTable() : Promise.resolve({})).then((t) => {
         elementTable = t;
+        updateFixNames();
         render();
     });
     S.loadRoster().then((r) => {

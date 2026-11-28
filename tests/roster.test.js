@@ -412,3 +412,20 @@ test('屬性表的名稱合併成名冊角色的別名：帶進來的屬性不�
     const more = R.applyOp(moved.data, e, { type: 'save', id: 'c0003', character: { name: '約兒・佛傑', element: '闇', kind: 'collab', aliases: ['約兒'] } });
     assert.equal(Object.keys(R.pruneEdits(moved.data, more, null, {}).chars).length, 1);
 });
+
+test('套用卡池：只把名冊和屬性表都沒有的新系列常駐名稱寫進屬性表', () => {
+    const roster = ROSTER();
+    const elements = { elements: { '鄭・和': '火', '一・休': '' } };
+    const items = [{
+        event: { event: '2026-12月 某新系列', date: '2026-12-02', tag: 'honke', source: 's' },
+        data: { limited: [{ fromHeadings: true, names: ['鄭和', '一休', '伊能忠敬', '慈愛天使　瑪娜', '皮耶爾·波魯那雷夫'] }] }
+    }];
+    const input = { pools: { pools: [] }, roster, elements, items };
+    const out = applyPools(input);
+    assert.deepEqual(JSON.parse(out.elementsText).elements, { ...elements.elements, '伊能忠敬': '' });
+    assert.match(out.report, /屬性表（elements\.json）記下 1 個新系列的常駐角色：伊能忠敬/);
+    assert.equal(out.added, 0);
+    const again = applyPools({ ...input, elements: JSON.parse(out.elementsText) });
+    assert.equal(again.elementsText, out.elementsText);
+    assert.doesNotMatch(again.report, /個新系列的常駐角色/);
+});

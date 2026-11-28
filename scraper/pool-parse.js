@@ -216,7 +216,7 @@ function parseLimitedTables(html) {
             }
         }
         // 這張表前面的特別造型：記在這張表的第一份名單，全部讀完再加 (見下面)
-        if (limited[before]) specials.push({ list: limited[before], names: rateUpSpecials(lead) });
+        if (limited[before]) specials.push({ list: limited[before], names: rateUpSpecials(lead), rateUp: true });
     }
     // 「介紹在轉蛋中登場的期間限定角色」段落：那期才有的特別造型 (「日本國家足球隊」造型的聖德芬)，表格裡沒有
     if (limited.length > 0) periodSections(html).forEach(({ gacha, names }) => {
@@ -228,10 +228,11 @@ function parseLimitedTables(html) {
     // (官網漏字：「賜予神之光開啟天國者 MV」，後面的期間限定角色表是「賜予神之光開啟天國者 烏列爾 MV」)
     const listed = limited.flatMap((l) => l.names);
     const known = (n) => listed.some((x) => poolKey(x) === poolKey(n) || n.split(' ').every((part) => x.split(' ').includes(part)));
-    specials.forEach(({ list, names }) => names.forEach((n) => {
+    specials.forEach(({ list, names, rateUp }) => names.forEach((n) => {
         if (known(n)) return;
         list.names.push(n);
         list.specials = [...(list.specials || []), n];
+        if (rateUp) list.rateUp = [...(list.rateUp || []), n];
         listed.push(n);
     }));
     return { limited: limited.filter((l) => l.names.length > 0), elements, elementOf };   // (specials 已經加進 names)
@@ -435,7 +436,7 @@ function withPeriodSections(lists, html, elementOf) {
 }
 
 // 新系列轉蛋 (小標題的名單) 的角色是不是限定：名稱 (獸神化前或後) 有 α、在期間限定角色段落裡、
-// 或名冊標成期間限定／限定的才算；屬性表有的名稱只有含 α 才收。其他的 (例如「銀河冒險 II」的鄭和) 當成常駐，不收進卡池
+// 或名冊標成期間限定／限定的才算；有 α 或公告明寫期間限定的，即使在屬性表也照收。其他的 (例如「銀河冒險 II」的鄭和) 當成常駐
 //   公告的文字格式分不出季節限定和常駐的新系列，所以看角色。名冊的類別由 apply-pools.js 放在 overrides.kinds
 const HAS_ALPHA_RE = /α/;
 function headingListLimited(list) {
@@ -450,8 +451,8 @@ function headingListLimited(list) {
         const full = (list.fulls || [])[i] || '';
         const alpha = HAS_ALPHA_RE.test(n) || HAS_ALPHA_RE.test(full);
         if (alpha && kind === 'regular') alphaInTable.push(n);
-        if (alpha || (kind !== 'regular' && (kind === 'period' || kind === 'limited' || specials.has(poolKey(n))))) keep.push(n);
-        else regular.push(kind === 'regular' ? `${n}（屬性表有這個名稱）` : n);
+        if (alpha || kind === 'period' || kind === 'limited' || specials.has(poolKey(n))) keep.push(n);
+        else regular.push({ name: n, inTable: kind === 'regular' });
     });
     return { keep, regular, alphaInTable };
 }
@@ -543,6 +544,7 @@ function insertEntry(list, entry) {
 
 // 管理員確認過的名稱對應 (scraper/name-overrides.json)：公告上的寫法 → 卡池裡的寫法
 let overrides = { global: {}, pools: {} };
+let headingRegulars = new Map();
 function applyOverrides(names, pool) {
     const own = (overrides.pools && overrides.pools[pool]) || {};
     const all = overrides.global || {};
@@ -821,6 +823,26 @@ function planHonke(poolsData, item, earlierFlags) {
     let { data } = item;
     const flags = earlierFlags || [];
     const flag = (message) => flags.push({ event: event.event, source: event.source, message });
+    const kinds = overrides.kinds || {};
+    const limited = data.limited.map((list) => {
+        if (!list.rateUp || !list.rateUp.length) return list;
+        const skipped = new Set();
+        list.rateUp.forEach((name) => {
+            const key = poolKey(name);
+            const kind = kinds[key];
+            // 名冊裡的完整名稱優先，包含沒有設定類別的角色。
+            if (overrides.rosterKeys?.has(key) || (kind && kind !== 'regular')) return;
+            const base = name.trim().replace(/\s+MV$/, '').split(/\s+/).at(-1);
+            if (kind !== 'regular' && kinds[poolKey(base)] !== 'regular') return;
+            skipped.add(key);
+            flag(`「${name}」是常駐角色的造型（屬性表有這個角色），沒有收進卡池。`);
+        });
+        if (!skipped.size) return list;
+        const keep = (name) => !skipped.has(poolKey(name));
+        const names = list.names.filter(keep);
+        return names.length ? { ...list, names, specials: (list.specials || []).filter(keep), rateUp: list.rateUp.filter(keep) } : null;
+    }).filter(Boolean);
+    data = { ...data, limited };
     if (data.limited.length === 0) return result(poolsData, null, flags);
     if (!eventMonth(event.event)) {
         flag('活動名稱沒有年月，無法決定卡池版本，需要手動處理');
@@ -841,9 +863,14 @@ function planHonke(poolsData, item, earlierFlags) {
             const { keep, regular, alphaInTable } = headingListLimited(l);
             alphaInTable.forEach((n) => flag(`「${n}」在屬性表（當成常駐）但名稱有 α，已當成限定收進卡池。`));
             if (regular.length) {
+                if (!event.unlogged) regular.forEach(({ name }) => {
+                    const key = poolKey(name);
+                    if (key && !headingRegulars.has(key)) headingRegulars.set(key, name);
+                });
+                const labels = regular.map(({ name, inTable }) => inTable ? `${name}（屬性表有這個名稱）` : name);
                 const skipped = keep.length
-                    ? `「${regular.join('」「')}」當成常駐角色（名稱沒有 α），沒有收進卡池`
-                    : `這期新系列的角色（${regular.join('、')}）都當成常駐角色（名稱沒有 α），沒有建立限定卡池`;
+                    ? `「${labels.join('」「')}」當成常駐角色（名稱沒有 α），沒有收進卡池`
+                    : `這期新系列的角色（${labels.join('、')}）都當成常駐角色（名稱沒有 α），沒有建立限定卡池`;
                 flag(skipped + '；如果其實是限定，請到角色頁編輯模式，在「狀況」選「名冊以外的角色（屬性表）」，找到角色並選好類別後按「加進名冊」，隔天編號後用「出自卡池」加回這期。');
             }
             const kept = new Set(keep.map(poolKey));
@@ -951,6 +978,7 @@ function withExtras(item, extras) {
 //   nameOverrides：scraper/name-overrides.json 的內容 (選填)
 function planPoolChanges(poolsData, items, nameOverrides) {
     overrides = { global: {}, pools: {}, ...(nameOverrides || {}) };
+    headingRegulars = new Map();
     items = items.map((item) => withExtras(item, overrides.extras));
     let data = poolsData;
     const changes = [];
@@ -961,7 +989,7 @@ function planPoolChanges(poolsData, items, nameOverrides) {
         changes.push(...result.changes);
         flags.push(...result.flags);
     });
-    return { data, changes, flags };
+    return { data, changes, flags, regulars: [...headingRegulars.values()] };
 }
 
 // 屬性表 ({ 名稱: 屬性 }，取自角色名冊) 加上公告讀到的屬性。

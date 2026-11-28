@@ -567,7 +567,7 @@ test('新系列轉蛋：有 α 的收進卡池，沒有的標出來；推測名�
     assert.deepEqual(lists.changes.map((c) => c.chars), [['達太喵α', '莫斯科蘿兒α', 'Two for all α', '奈特梅雅α']]);
 });
 
-test('新系列轉蛋：期間限定角色段落裡的 (沒有 α) 和名冊標成期間限定的收進卡池；屬性表有的不收，但有 α 的照收', () => {
+test('新系列轉蛋：公告明寫期間限定或有 α 的角色優先於屬性表，名冊標成期間限定的也收進卡池', () => {
     const period = '<h4>介紹在轉蛋中登場的期間限定角色</h4><p>水屬性 ★6 飛舞於球場之音樂的大天使 聖德芬（獸神化）</p>';
     const html = NEW_SERIES('<h5>★6 稱號 甲α（獸神化後）</h5><h5>★6 心靈相通的宇宙冒險家 鄭和（獸神化後）</h5><h5>★6 踏遍未知的宇宙測量家 伊能忠敬（獸神化後）</h5>', period);
     const data = X.extractPoolData(html);
@@ -578,14 +578,14 @@ test('新系列轉蛋：期間限定角色段落裡的 (沒有 α) 和名冊標�
     assert.deepEqual(r.changes.map((c) => c.chars), [['甲α', '鄭和', '飛舞於球場之音樂的大天使 聖德芬']]);
     assert.ok(r.flags.some((f) => f.message.startsWith('「甲α」在屬性表（當成常駐）但名稱有 α')));
     assert.ok(r.flags.some((f) => f.message.startsWith('「伊能忠敬（屬性表有這個名稱）」當成常駐角色') && /名冊以外的角色/.test(f.message) && /加進名冊/.test(f.message)));
-    // 獸神化後的名稱才有 α 的也照收；在期間限定段落但屬性表有、沒有 α 的照舊不收
+    // 獸神化後的名稱才有 α 的也照收；期間限定段落優先於屬性表。
     const event = { event: '2026-12月 某新系列', date: '2026-12-02', tag: 'honke', source: 's' };
     const full = X.extractPoolData(NEW_SERIES('<h5>★6 稱號 甲乙（獸神化後）</h5>'));
     full.limited[0].fulls = full.limited[0].names.map(() => '稱號 甲乙α');
     const byFull = X.planPoolChanges(POOLS(), [{ event, data: full }], { kinds: Object.fromEntries(full.limited[0].names.map((n) => [poolKey(n), 'regular'])) });
     assert.deepEqual(byFull.changes.map((c) => c.chars), [full.limited[0].names]);
     const special = X.planPoolChanges(POOLS(), [{ event, data: X.extractPoolData(html) }], { kinds: { [poolKey('飛舞於球場之音樂的大天使 聖德芬')]: 'regular' } });
-    assert.deepEqual(special.changes.map((c) => c.chars), [['甲α']]);
+    assert.deepEqual(special.changes.map((c) => c.chars), [['甲α', '飛舞於球場之音樂的大天使 聖德芬']]);
 });
 
 test('新系列轉蛋：有限定角色表的祭典 (世足激獸神) 不受影響，沒有 α 的特別造型照收', () => {
@@ -602,4 +602,35 @@ test('合作祭典 (合作混本家限定)：合作卡池用作品名稱，不�
     // 一般合作照舊用轉蛋段落的名稱
     const n = X.planPoolChanges({ pools: [], names: {} }, [item('2026-05月 作品A', '2026-05-01', 'collab', COLLAB)]);
     assert.equal(n.changes.find((c) => c.type === 'new-collab').pool, '作品A');
+});
+
+test('機率提升造型：比對完整名稱或去掉 MV 後的最後一段，期間限定段落和手動補的造型照收', () => {
+    const up = ['惡魔女神 阿波羅 MV', '另一個完整名稱', '惡魔女神 阿波羅X', '名冊角色 阿波羅', '未分類角色 阿波羅'];
+    const html = '<p>▼轉出機率特別UP角色：<br>' + up.map((name) => name + '（會以獸神化形態轉出）').join('<br>') + '</p>'
+        + '<table><tr><th>「激獸神祭」限定角色</th></tr><tr><td>瑪娜</td></tr></table>'
+        + '<h4>介紹在轉蛋中登場的期間限定角色</h4><p>水屬性 ★6 期間造型 阿波羅（獸神化）</p>';
+    const entry = item('2026-12月 激獸神祭', '2026-12-02', 'honke', html);
+    assert.deepEqual(entry.data.limited[0].rateUp, up);
+    const r = X.planPoolChanges({ pools: [] }, [entry], {
+        kinds: { [poolKey('阿波羅')]: 'regular', [poolKey(up[1])]: 'regular', [poolKey(up[3])]: 'period' },
+        rosterKeys: new Set([poolKey(up[4])]),
+        extras: { [entry.event.source]: { '激獸神祭': ['手動造型 阿波羅'] } }
+    });
+    assert.deepEqual(r.changes[0].chars, ['瑪娜', ...up.slice(2), '期間造型 阿波羅', '手動造型 阿波羅']);
+    assert.deepEqual(r.flags.filter((f) => f.message.includes('是常駐角色的造型')).map((f) => f.message),
+        up.slice(0, 2).map((name) => `「${name}」是常駐角色的造型（屬性表有這個角色），沒有收進卡池。`));
+});
+
+test('新系列轉蛋：回傳常駐原名、依名稱去重，略過回補活動且每次重新收集', () => {
+    const make = (date, names, unlogged) => ({
+        event: { event: '2026-12月 綠色幻想', date, tag: 'honke', unlogged },
+        data: { limited: [{ fromHeadings: true, poolName: '綠色幻想', names }] }
+    });
+    const r = X.planPoolChanges(POOLS(), [
+        make('2026-12-02', ['鄭・和', '伊能忠敬']),
+        make('2026-12-01', ['鄭和']),
+        make('2026-12-03', ['回補角色'], true)
+    ], { kinds: { [poolKey('鄭和')]: 'regular' } });
+    assert.deepEqual(r.regulars, ['鄭和', '伊能忠敬']);
+    assert.deepEqual(X.planPoolChanges(POOLS(), []).regulars, []);
 });

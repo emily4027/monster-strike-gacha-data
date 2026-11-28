@@ -5,8 +5,25 @@ const assert = require('node:assert/strict');
 const {
     parseGachaCharacters, stripTag, baseNameOf, buildAliasMap, listAccounts,
     buildCatalog, sortCatalog, filterByQuery, differsByOneCjk, findSimilarNames,
-    poolOf, charactersInNotes
+    poolOf, charactersInNotes, findNameFixTarget
 } = require('../js/catalog.js');
+
+test('名稱修正對象：名冊優先且採正式名稱，屬性表優先於待寫回的常駐名稱', () => {
+    const roster = { characters: [
+        { id: 'c0001', name: '瑪娜', aliases: ['瑪・娜別名'], forms: [{ name: '慈愛天使 瑪娜' }] },
+        { pending: true, name: '還沒編號', aliases: ['待編號'] }
+    ] };
+    const table = { '瑪娜別名': '', '鄭・和': '' };
+    const regulars = ['鄭和', '伊能忠敬'];
+    const find = (name) => findNameFixTarget(name, roster, table, regulars);
+    assert.equal(find('瑪娜別名'), '瑪娜');
+    assert.equal(find('慈愛天使　瑪娜'), '瑪娜');
+    assert.equal(find('待編號'), '還沒編號');
+    assert.equal(find('鄭 和'), '鄭・和');
+    assert.equal(find('伊能 忠敬'), '伊能忠敬');
+    assert.equal(find('鄭和X'), '');
+    assert.equal(find('　'), '');
+});
 
 const rec = (over) => ({ id: 'r' + Math.random(), date: '2026-01-01', event: '活動A', account: '羽入', pulls: 10, notes: '', tag: 'collab', ...over });
 
