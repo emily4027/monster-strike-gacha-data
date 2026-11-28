@@ -411,6 +411,17 @@ body.edit-mode .normal-only { display: none; }
 .el-wood { color: #2e7d32 !important; }
 .el-light { color: #b28900 !important; }   /* 黃色在白底看不清楚，用深一點的金黃 */
 .el-dark { color: #4a148c !important; }    /* 紫偏黑 */
+/* 深色模式：深底上看不清楚的屬性換亮一點的顏色 (光夠亮，不換) */
+@media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) .el-fire { color: #ff7b72 !important; }
+    :root:not([data-theme="light"]) .el-water { color: #6cb0f7 !important; }
+    :root:not([data-theme="light"]) .el-wood { color: #66bb6a !important; }
+    :root:not([data-theme="light"]) .el-dark { color: #b794f4 !important; }
+}
+:root[data-theme="dark"] .el-fire { color: #ff7b72 !important; }
+:root[data-theme="dark"] .el-water { color: #6cb0f7 !important; }
+:root[data-theme="dark"] .el-wood { color: #66bb6a !important; }
+:root[data-theme="dark"] .el-dark { color: #b794f4 !important; }
 
 /* --- 頁尾 (版權註記) --- */
 .site-footer {

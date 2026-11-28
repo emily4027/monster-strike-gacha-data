@@ -4,6 +4,13 @@
 格式參考 [Keep a Changelog](https://keepachangelog.com/zh-TW/1.1.0/)。
 版本號依 [語意化版本](https://semver.org/lang/zh-TW/)；每次發版打 tag `v<版本>`。
 
+## [1.8.2] - 2026-11-29
+
+### 修正 (Fixed)
+- 深色模式的角色名稱（火、水、木、闇）換亮一點的顏色，原本偏暗，闇屬性幾乎看不清楚。淺色與光屬性不變。
+
+回滾：退回 1.8.1（`git revert`）。
+
 ## [1.8.1] - 2026-11-29
 
 ### 修正 (Fixed)
