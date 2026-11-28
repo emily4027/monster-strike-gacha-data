@@ -588,6 +588,22 @@ document.addEventListener('DOMContentLoaded', () => {
         return select;
     }
 
+    // 類別沒有指定時，由卡池判斷的結果 (名冊以外的角色一定要選類別)
+    function autoKindText(c) {
+        if (c.outside) return '不確定';
+        const limited = limitedOf(c.name);
+        if (limited) return isPeriodPool(limited) ? '自動：期間限定' : '自動：限定';
+        const key = poolKey(c.name);
+        return pools.some((p) => p.kind === 'collab' && p.chars.some((n) => poolKey(n) === key)) ? '自動：合作' : '不確定';
+    }
+
+    // 第一次推出空白時，由卡池推算的結果 (不看名冊裡手動填的年月)
+    function autoDebutText(c) {
+        const characters = (roster?.data?.characters || []).map(({ debut, ...rest }) => rest);
+        const { date } = buildDebutLookup(pools, { ...roster?.data, characters })(c.name);
+        return date ? `自動：${date}（可填 2024-05 或 2024）` : '推不出來，可填 2024-05 或 2024';
+    }
+
     function renderRosterForm(row) {
         const c = row.character;
         const form = el('form', 'roster-form');
@@ -602,11 +618,11 @@ document.addEventListener('DOMContentLoaded', () => {
         dex.placeholder = '圖鑑編號';
         dex.value = c.no || '';
         const element = selectOf([['', '（沒有）'], ...['火', '水', '木', '光', '闇'].map((e) => [e, e])], c.element);
-        const kind = selectOf([['', '不確定'], ...Object.entries(Roster.KINDS)], c.kind);
+        const kind = selectOf([['', autoKindText(c)], ...Object.entries(Roster.KINDS)], c.kind);
         const debut = el('input', 'form-control form-control-sm');
         debut.type = 'text';
         debut.value = c.debut || '';
-        debut.placeholder = '2024-05 或 2024，空白＝由卡池推';
+        debut.placeholder = autoDebutText(c);
         const fields = el('div', 'roster-fields');
         fields.append(labeled('名稱', name), labeled('圖鑑編號', dex, '轉蛋抽到的這個形態'), labeled('屬性', element), labeled('類別', kind, '期間限定一律套用；其他只在不屬於任何卡池時才用'));
         fields.appendChild(labeled('第一次推出', debut));

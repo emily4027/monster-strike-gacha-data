@@ -165,6 +165,12 @@
         return (name) => byKey.get(poolKey(name)) || '';
     }
 
+    // 合作卡池的月份：比對條件裡最早的活動年月 (公告常在前一個月發)，沒有寫年月時用公告日期
+    function collabMonth(pool) {
+        const months = pool.match.flat().map((part) => eventMonth(part.replace(/^=/, ''))).filter(Boolean).sort();
+        return months[0] || poolSourceDate(pool.source).slice(0, 7);
+    }
+
     // 角色名稱 → 第一次推出的時間與來源
     function buildDebutLookup(pools, roster) {
         const index = buildCharacterIndex(roster);
@@ -185,7 +191,7 @@
         });
         pools.forEach((p) => {
             if (isSpecialLimitedPool(p.pool)) return;
-            const month = p.kind === 'limited' ? p.months[0] : poolSourceDate(p.source).slice(0, 7);
+            const month = p.kind === 'limited' ? p.months[0] : collabMonth(p);
             if (!month) return;
             if (p.kind === 'limited' && (!firstVersion.has(p.pool) || month < firstVersion.get(p.pool))) firstVersion.set(p.pool, month);
             p.chars.forEach((name) => {
