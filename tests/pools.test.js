@@ -286,3 +286,59 @@ test('角色查詢：實際的 characters.json 每個名稱都查得回自己', 
     const index = P.buildCharacterIndex(roster);
     roster.characters.forEach((c) => assert.equal(P.lookupCharacter(index, c.name).id, c.id, c.name));
 });
+
+test('當前卡池依官網名單之後的最新一期修正，並依首次出現月份決定同月候選', () => {
+    const source = 'https://example.test/tips/20260609_ch.html';
+    const p = (pool, chars, months = [], url = source) => ({ kind: 'limited', pool, chars, months, source: url });
+    const lookup = buildLimitedLookup(readPools({ pools: [
+        p('甲祭', ['轉池', '留池', '過期', '同月覆蓋']),
+        p('乙祭', []), p('丙祭', []),
+        p('無版本', ['無版本角']), p('無來源', ['無來源角'], [], ''), p('同基準月', ['同基準月角']),
+        p('世代 2018', ['世代角']),
+        p('甲祭', ['新登場'], ['2026-07']),
+        p('甲祭', ['轉池', '同月覆蓋'], ['2026-08']),
+        p('甲祭', ['留池'], ['2026-08']),
+        p('乙祭', ['轉池', '新登場'], ['2026-08', '2026-10']),
+        p('丙祭', ['轉池', '新登場', '留池', '同月覆蓋', '無版本角', '無來源角', '同基準月角', '世代角'], ['2026-09', '2026-10']),
+        p('同基準月', ['過期'], ['2026-06']), p('無來源', [], ['2026-09']),
+        p('世代 2018', [], ['2026-09']),
+        p('精選角色', []), p('精選角色', ['轉池', '過期'], ['2026-11']),
+        p('聖誕節', ['轉池', '過期'], ['2026-12'])
+    ] }));
+    for (const [name, pool] of Object.entries({
+        轉池: '丙祭', 同月覆蓋: '丙祭', 留池: '甲祭', 新登場: '丙祭', 過期: '甲祭',
+        無版本角: '無版本', 無來源角: '無來源', 同基準月角: '同基準月', 世代角: '世代 2018'
+    })) assert.equal(lookup(name), pool, name);
+});
+
+test('第一次推出依名冊、最早的卡池紀錄、單一年份世代判定', () => {
+    const { buildDebutLookup } = require('../pools.js');
+    const limited = (pool, chars, months = []) => ({ pool, kind: 'limited', chars, months });
+    const collab = (pool, chars, day) => ({ pool, kind: 'collab', chars, source: 'https://example.test/news/' + day + '_ch.html' });
+    const pools = readPools({ pools: [
+        limited('常設祭', ['已存在', '手填', '官網限定']),
+        limited('常設祭', ['已存在', '用世代'], ['2023-02', '2023-04']),
+        limited('常設祭', ['太早'], ['2023-03']),
+        limited('常設祭', ['新限定'], ['2023-05', '2023-04']),
+        limited('聖誕節', ['期間限定', '已存在'], ['2024-12']),
+        limited('新系列・複刻 1', ['期間複刻'], ['2022-12']),
+        limited('怪物彈珠世代 2018', ['用世代', '只有世代', '合作先複刻']),
+        limited('怪物彈珠世代 2013＆2014', ['合併世代']),
+        limited('怪物彈珠世代 2019', ['有月份的世代'], ['2024-01']),
+        limited('精選角色 DX', ['只有精選'], ['2024-02']),
+        collab('作品・複刻 1', ['合作先複刻'], '20230430'),
+        collab('作品 第2彈', ['合作新角', '合作先複刻', '手填'], '20230702')
+    ] });
+    const lookup = buildDebutLookup(pools, { characters: [
+        { id: 'c0001', name: '手填', aliases: ['手填別名'], debut: '2020' }
+    ] });
+    for (const [name, date, source] of [
+        ['手填別名-2(同族)', '2020', 'roster'], ['合作新角-2', '2023-07', 'pool'],
+        ['新限定', '2023-04', 'pool'], ['期間限定', '2024-12', 'pool'],
+        ['用世代', '2018', 'generation'], ['只有世代', '2018', 'generation'],
+        ['合作先複刻', '2018', 'generation'], ['已存在', '', ''], ['太早', '', ''],
+        ['期間複刻', '', ''], ['合併世代', '', ''], ['有月份的世代', '', ''],
+        ['官網限定', '', ''], ['只有精選', '', '']
+    ]) assert.deepEqual(lookup(name), { date, source }, name);
+    assert.deepEqual(buildDebutLookup(pools)('手填'), { date: '2023-07', source: 'pool' });
+});

@@ -328,6 +328,16 @@
 }
 .pool-limited { background: color-mix(in srgb, #d81b60 14%, var(--ms-surface)); color: color-mix(in srgb, #d81b60 80%, var(--ms-text)); }
 .pool-collab { background: color-mix(in srgb, #1e88e5 14%, var(--ms-surface)); color: color-mix(in srgb, #1e88e5 80%, var(--ms-text)); }
+.catalog-debut { background: var(--ms-surface); color: var(--ms-text); border: 1px solid var(--grid-line); }
+.catalog-pool-heading {
+    margin: 12px 0 0;
+    padding: 6px 0;
+    border-bottom: 1px solid var(--grid-line);
+    color: var(--ms-text);
+    font-size: 1rem;
+    font-weight: 700;
+    overflow-wrap: anywhere;
+}
 .pool-chars { display: flex; flex-wrap: wrap; gap: 6px; }
 .pool-char {
     font-size: 0.85rem;

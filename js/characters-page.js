@@ -17,10 +17,13 @@ document.addEventListener('DOMContentLoaded', () => {
     // =====================================================
 
     const {
-        buildAliasMap, buildCatalog, listAccounts, sortCatalog, filterByQuery, findSimilarNames,
+        buildAliasMap, buildCatalog, listAccounts, sortCatalog, groupByPool, filterByQuery, findSimilarNames,
         poolOf, findNameFixTarget
     } = window.Catalog;
-    const { buildLimitedLookup, readNameFixes, resolveName, isDistinct, isPeriodPool, poolKey } = window.CharacterPools;
+    const {
+        buildLimitedLookup, buildDebutLookup, buildCharacterIndex, lookupCharacter, baseCharacterName,
+        readNameFixes, resolveName, isDistinct, isPeriodPool, poolKey
+    } = window.CharacterPools;
     const Roster = window.Roster;
     const S = window.Shared;
     const { el } = S;
@@ -211,17 +214,20 @@ document.addEventListener('DOMContentLoaded', () => {
 
     const selectedTags = () => els.tagFilters.filter((c) => c.checked).map((c) => c.value);
 
-    const kindOf = (name) => {
-        const c = roster ? Roster.findCharacter(roster.data, name) : null;
-        return (c && c.kind) || '';
-    };
-
     function render() {
         if (editMode) { renderRoster(); return; }
         const account = els.account.value;
         const all = buildCatalog(records, { aliasMap, account, tags: selectedTags(), rename: fixedName });
+        const mode = els.sort.value;
+        const rosterIndex = buildCharacterIndex(roster?.data, { fixes: nameFixes });
+        const debutOf = mode === 'debut' ? buildDebutLookup(pools, roster?.data) : null;
         all.forEach((e) => {
-            e.pool = poolOf(e, limitedOf, { isPeriodPool, kindOf });
+            const base = baseCharacterName(e.name);
+            const character = lookupCharacter(rosterIndex, e.name) || (roster && Roster.findCharacter(roster.data, base));
+            e.characterName = character ? character.name : base;
+            e.pool = poolOf(e, (name) => limitedOf(e.characterName) || limitedOf(name),
+                { isPeriodPool, kindOf: () => character?.kind || '' });
+            if (debutOf) e.debut = debutOf(e.characterName).date;
         });
         const pool = els.pool.value;
         const byPool = !pool ? all
@@ -229,16 +235,21 @@ document.addEventListener('DOMContentLoaded', () => {
             : pool === 'limited' || pool === 'collab' ? all.filter((e) => e.pool && e.pool.kind === pool)
             : pool === 'period' ? all.filter((e) => e.pool && e.pool.period)
             : all.filter((e) => e.pool && e.pool.kind === 'limited' && e.pool.pools[0] === pool.slice('pool:'.length));
-        const shown = sortCatalog(filterByQuery(byPool, els.search.value), els.sort.value);
+        const filtered = filterByQuery(byPool, els.search.value);
+        const groups = mode === 'pool' ? groupByPool(filtered, pools) : null;
 
         const totalCount = all.reduce((s, e) => s + e.total, 0);
         els.summary.textContent = `${account || '全部帳號'}：${all.length} 種角色，共 ${totalCount} 隻`
-            + (shown.length !== all.length ? `（符合條件 ${shown.length} 種）` : '');
+            + (filtered.length !== all.length ? `（符合條件 ${filtered.length} 種）` : '');
 
-        els.list.replaceChildren(...shown.map(renderEntry));
+        const rows = groups ? groups.flatMap(({ name, entries }) => [
+            el('h3', 'catalog-pool-heading', `${name}（${entries.length} 種）`),
+            ...entries.map(renderEntry)
+        ]) : sortCatalog(filtered, mode).map(renderEntry);
+        els.list.replaceChildren(...rows);
 
         let emptyText = '';
-        if (shown.length === 0) {
+        if (filtered.length === 0) {
             if (source === 'pending' && records.length === 0) emptyText = '讀取中...';
             else if (records.length === 0) emptyText = source === 'cloud' ? '雲端上還沒有抽卡紀錄。' : '這台電腦上還沒有抽卡紀錄。';
             else if (all.length === 0) emptyText = '這個條件下沒有抽到角色。';
@@ -254,6 +265,10 @@ document.addEventListener('DOMContentLoaded', () => {
 
         const main = el('div', 'catalog-main');
         main.appendChild(el('span', `catalog-name ${elementClass(entry.name)}`, entry.name));
+        if (els.sort.value === 'debut') {
+            const date = entry.debut;
+            main.appendChild(el('span', 'pool-badge catalog-debut', !date ? '時間不明' : date.length === 4 ? `${date} 年` : date));
+        }
         if (entry.pool) {
             const limited = entry.pool.kind === 'limited';
             const label = limited ? (entry.pool.period ? '期間限定' : '限定') : '合作';
@@ -588,8 +603,13 @@ document.addEventListener('DOMContentLoaded', () => {
         dex.value = c.no || '';
         const element = selectOf([['', '（沒有）'], ...['火', '水', '木', '光', '闇'].map((e) => [e, e])], c.element);
         const kind = selectOf([['', '不確定'], ...Object.entries(Roster.KINDS)], c.kind);
+        const debut = el('input', 'form-control form-control-sm');
+        debut.type = 'text';
+        debut.value = c.debut || '';
+        debut.placeholder = '2024-05 或 2024，空白＝由卡池推';
         const fields = el('div', 'roster-fields');
         fields.append(labeled('名稱', name), labeled('圖鑑編號', dex, '轉蛋抽到的這個形態'), labeled('屬性', element), labeled('類別', kind, '期間限定一律套用；其他只在不屬於任何卡池時才用'));
+        fields.appendChild(labeled('第一次推出', debut));
         form.appendChild(fields);
 
         const aliases = el('textarea', 'form-control form-control-sm');
@@ -623,7 +643,7 @@ document.addEventListener('DOMContentLoaded', () => {
         form.appendChild(formsBox);
 
         const read = () => ({
-            name: name.value, no: dex.value, element: element.value, kind: kind.value,
+            name: name.value, no: dex.value, element: element.value, kind: kind.value, debut: debut.value,
             aliases: aliases.value.split('\n'),
             poolAliases: c.poolAliases,
             forms: [...formsWrap.children].map((r) => r.read())

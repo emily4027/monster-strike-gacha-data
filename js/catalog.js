@@ -9,7 +9,7 @@
 (function (root) {
     'use strict';
 
-    const { poolKey } = (typeof module !== 'undefined' && module.exports) ? require('../pools.js') : root.CharacterPools;
+    const { poolKey, baseCharacterName, isSpecialLimitedPool, poolSourceDate, eventMonth } = (typeof module !== 'undefined' && module.exports) ? require('../pools.js') : root.CharacterPools;
     const Roster = (typeof module !== 'undefined' && module.exports) ? require('../roster.js') : root.Roster;
 
     // 修正名稱時用名冊的正式名稱，其次用屬性表或剛標成常駐的寫法。
@@ -158,15 +158,80 @@
         }));
     }
 
-    // 排序：recent (最近抽到，預設)、name (名稱)、count (數量)
-    function sortCatalog(list, mode = 'recent') {
-        const byName = (a, b) => a.name.localeCompare(b.name, 'zh-Hant');
+    const byName = (a, b) => a.name.localeCompare(b.name, 'zh-Hant');
+    // 只有年份時排在同年 12 月前面，未知時間排最後。
+    const debutOrder = (date = '') => /^\d{4}$/.test(date) ? date + '-13' : date || '';
+
+    function sortCatalog(list, mode = 'recent', pools = []) {
+        if (mode === 'pool') return groupByPool(list, pools).flatMap((group) => group.entries);
         const compare = {
             name: byName,
+            debut: (a, b) => debutOrder(b.debut).localeCompare(debutOrder(a.debut)) || byName(a, b),
             count: (a, b) => b.total - a.total || byName(a, b),
             recent: (a, b) => b.lastDate.localeCompare(a.lastDate) || byName(a, b)
         }[mode] || ((a, b) => b.lastDate.localeCompare(a.lastDate) || byName(a, b));
         return [...list].sort(compare);
+    }
+
+    // 將角色依當前卡池分組，同組依角色名稱排序。
+    function groupByPool(list, pools = []) {
+        const permanent = new Map();
+        const limitedDates = new Map();
+        const collabDates = new Map();
+        const collabs = new Map();
+        const keepLatest = (dates, name, date) => {
+            if (!dates.has(name) || date > dates.get(name)) dates.set(name, date);
+        };
+        pools.forEach((p) => {
+            if (p.kind === 'limited') {
+                if (!p.months.length && !isSpecialLimitedPool(p.pool) && !permanent.has(p.pool)) permanent.set(p.pool, permanent.size);
+                keepLatest(limitedDates, p.pool, p.months[p.months.length - 1] || '');
+                return;
+            }
+            const name = p.pool.replace(/・複刻\s+\d+$/, '');
+            const date = poolSourceDate(p.source);
+            keepLatest(collabDates, name, date);
+            p.chars.forEach((character) => {
+                const key = poolKey(baseCharacterName(character));
+                const rerun = name !== p.pool;
+                const known = collabs.get(key);
+                // 有原彈資料時用原彈的組名，只有複刻資料時用該期作品名稱。
+                if (!known || (known.rerun && !rerun) || (known.rerun === rerun && date > known.date)) {
+                    collabs.set(key, { name, date, rerun });
+                }
+            });
+        });
+
+        const groups = new Map();
+        const add = (entry, name, rank, date = '', order = 0) => {
+            const key = rank + '\u0000' + name;
+            if (!groups.has(key)) groups.set(key, { name, rank, date, order, entries: [] });
+            const group = groups.get(key);
+            if (date > group.date) group.date = date;
+            group.entries.push(entry);
+        };
+        list.forEach((entry) => {
+            const pool = entry.pool;
+            const name = pool?.pools[0];
+            if (pool?.kind === 'limited' && name) {
+                if (permanent.has(name)) add(entry, name, 0, '', permanent.get(name));
+                else add(entry, name, 1, limitedDates.get(name));
+                return;
+            }
+            const collab = collabs.get(poolKey(baseCharacterName(entry.characterName || entry.name)));
+            if (collab) add(entry, collab.name, 2, collabDates.get(collab.name));
+            else if (pool?.kind === 'collab' && name) {
+                const dates = (entry.accounts || []).flatMap((a) => a.entries.filter((e) => e.event === name).map((e) => e.date));
+                const date = eventMonth(name);
+                if (date) dates.push(date);
+                add(entry, name, 2, dates.sort().pop());
+            } else if (pool?.kind === 'limited') add(entry, pool.period ? '期間限定' : '限定', 3, '', pool.period ? 1 : 0);
+            else if (pool?.kind === 'collab') add(entry, '合作', 3, '', 2);
+            else add(entry, '常駐與其他', 4);
+        });
+        return [...groups.values()]
+            .sort((a, b) => a.rank - b.rank || a.order - b.order || b.date.localeCompare(a.date) || byName(a, b))
+            .map(({ name, entries }) => ({ name, entries: entries.sort(byName) }));
     }
 
     // 名稱搜尋 (不分大小寫、忽略空白)
@@ -256,7 +321,7 @@
 
     const api = {
         SKIP_TAGS, stripTag, baseNameOf, parseGachaCharacters, normalizeName, buildAliasMap,
-        listAccounts, buildCatalog, sortCatalog, filterByQuery, differsByOneCjk, findSimilarNames,
+        listAccounts, buildCatalog, sortCatalog, groupByPool, filterByQuery, differsByOneCjk, findSimilarNames,
         poolOf, charactersInNotes, findNameFixTarget
     };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;

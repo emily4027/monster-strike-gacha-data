@@ -429,3 +429,29 @@ test('套用卡池：只把名冊和屬性表都沒有的新系列常駐名稱�
     assert.equal(again.elementsText, out.elementsText);
     assert.doesNotMatch(again.report, /個新系列的常駐角色/);
 });
+
+test('第一次推出驗證年月與年份，依欄位順序寫入名冊', () => {
+    const character = { id: 'c0001', name: '甲', kind: 'limited', new: true };
+    for (const debut of ['2024', ' 2024-05 ', '2024-12']) {
+        assert.equal(R.cleanCharacter({ ...character, debut }).debut, debut.trim());
+    }
+    for (const debut of ['2024-00', '2024-13', '2024-5', '2024-05-01', 2024]) {
+        assert.throws(() => R.cleanCharacter({ ...character, debut }), /第一次推出要寫成 2024 或 2024-05/);
+    }
+    assert.equal(R.cleanCharacter({ ...character, debut: '  ' }).debut, undefined);
+    assert.match(R.formatRoster({ characters: [{ ...character, debut: '2024-05' }] }),
+        /"kind": "limited", "debut": "2024-05", "new": true/);
+});
+
+test('第一次推出隨新增與儲存保留，合併時只補上目標缺少的時間', () => {
+    const roster = { characters: [
+        { id: 'c0001', name: '甲' }, { id: 'c0002', name: '乙', debut: '2024-05' }
+    ] };
+    const added = R.applyOp(roster, {}, { type: 'add', character: { name: '丙', debut: '2023' } });
+    assert.equal(R.applyEdits(roster, added).data.characters.find((c) => c.name === '丙').debut, '2023');
+    const merge = { type: 'merge', from: 'c0002', into: 'c0001' };
+    assert.equal(R.applyOp(roster, {}, merge).chars.c0001.debut, '2024-05');
+    const saved = R.applyOp(roster, {}, { type: 'save', id: 'c0001', character: { name: '甲', debut: '2022' } });
+    assert.equal(saved.chars.c0001.debut, '2022');
+    assert.equal(R.applyOp(roster, saved, merge).chars.c0001.debut, '2022');
+});

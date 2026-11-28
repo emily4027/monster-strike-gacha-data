@@ -175,3 +175,42 @@ test('charactersInNotes：多筆獲得角色合計，拿掉註記與編號並套
     assert.deepEqual([...counts], [['九十九', 3], ['虹夏', 1], ['綿津見', 1]]);
     assert.deepEqual([...charactersInNotes([])], []);
 });
+
+test('第一次推出從新到舊，同年只有年份排在 12 月前，日期相同或未知時依名稱', () => {
+    const list = [
+        { name: 'Z' }, { name: 'D', debut: '2024-05' }, { name: 'C', debut: '2024-05' },
+        { name: 'B', debut: '2024' }, { name: 'Y', debut: '' }, { name: 'A', debut: '2025-01' },
+        { name: 'M', debut: '2024-12' }
+    ];
+    assert.deepEqual(sortCatalog(list, 'debut').map((e) => e.name), ['A', 'B', 'M', 'C', 'D', 'Y', 'Z']);
+    assert.equal(list[0].name, 'Z');
+});
+
+test('當前卡池分組依類型、常設順序和最新日期排序，合作只移除複刻後綴', () => {
+    const { groupByPool } = require('../js/catalog.js');
+    const { readPools } = require('../pools.js');
+    const limited = (pool, months = []) => ({ kind: 'limited', pool, months, chars: [] });
+    const collab = (pool, chars, source) => ({ kind: 'collab', pool, chars, source: 'https://example.test/news/' + source });
+    const pools = readPools({ pools: [
+        limited('水系'), limited('火系'), limited('世代 2019'),
+        limited('世代 2019', ['2024-11']), limited('夏季', ['2024-08', '2025-08']), limited('水系', ['2026-03']),
+        collab('作品', ['E', 'K'], '20230402_ch.html'), collab('作品 第2彈', ['G'], '20250307_ch.html'),
+        collab('作品 第2彈・複刻 1', ['K', 'F'], '20250307_ch.html')
+    ] });
+    const entry = (name, kind, pool = '', period = false) => ({ name, pool: kind ? { kind, pools: pool ? [pool] : [], period } : null });
+    const entries = [
+        entry('Z'), entry('K-2', 'collab'), entry('E', 'collab'), entry('F', 'collab'),
+        entry('G', 'collab'), entry('H', 'collab', '2026-02月 臨時活動'), entry('I', 'collab'),
+        entry('D', 'limited', '世代 2019'), entry('C', 'limited', '夏季'),
+        entry('B', 'limited', '火系'), entry('W', 'limited', '水系'), entry('A', 'limited', '水系'),
+        entry('L', 'limited'), entry('P', 'limited', '', true)
+    ];
+    const groups = groupByPool(entries, pools);
+    assert.deepEqual(groups.map(({ name, entries }) => [name, entries.map((e) => e.name)]), [
+        ['水系', ['A', 'W']], ['火系', ['B']], ['夏季', ['C']], ['世代 2019', ['D']],
+        ['2026-02月 臨時活動', ['H']], ['作品 第2彈', ['F', 'G']], ['作品', ['E', 'K-2']],
+        ['限定', ['L']], ['期間限定', ['P']], ['合作', ['I']], ['常駐與其他', ['Z']]
+    ]);
+    assert.deepEqual(sortCatalog(entries, 'pool', pools), groups.flatMap((g) => g.entries));
+    assert.deepEqual(groupByPool(filterByQuery(entries, 'w'), pools), [{ name: '水系', entries: [entries[10]] }]);
+});

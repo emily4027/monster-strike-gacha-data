@@ -57,6 +57,7 @@
                 months: readMonths(p),
                 variant: typeof p.variant === 'string' ? p.variant.trim() : '',
                 rerun: p.rerun === true,
+                ...(typeof p.source === 'string' ? { source: p.source } : {}),
                 label: typeof p.label === 'string' ? p.label.trim() : '',
                 chars: p.chars.filter((c) => typeof c === 'string' && c.trim()).map((c) => toName(c.trim())).filter(Boolean)
             }));
@@ -109,6 +110,13 @@
         return [...found.filter((p) => p.kind === 'collab'), ...found.filter((p) => p.kind === 'limited')];
     }
 
+    const isSpecialLimitedPool = (name) => /世代|精選角色/.test(name);
+
+    function poolSourceDate(source, section = 'news') {
+        const match = String(source || '').match(/\/(tips|news)\/(\d{4})(0[1-9]|1[0-2])(\d{2})(?!\d)/);
+        return match && match[1] === section ? match.slice(2).join('-') : '';
+    }
+
     // 角色名稱 → 它所在的限定卡池 (不在名單上回傳空字串)
     //   先看預設版本 (官網限定角色名單，每隻角色只屬於一個卡池)；
     //   預設版本沒有的角色 (之後才登場) 再看各期版本：常設祭典 (有預設版本) 優先，再來是最早的月份、名單短的。
@@ -127,7 +135,80 @@
             .sort((a, b) => (regular.has(b.pool) - regular.has(a.pool))
                 || a.months[0].localeCompare(b.months[0]) || a.chars.length - b.chars.length)
             .forEach(add);
+        // 檢查官網名單之後的最新一期，確認角色是否移到另一個常設卡池。
+        const permanent = new Map();
+        limited.forEach((p) => {
+            if (p.months.length || isSpecialLimitedPool(p.pool) || permanent.has(p.pool)) return;
+            permanent.set(p.pool, { baseline: poolSourceDate(p.source, 'tips').slice(0, 7), month: '', names: new Set(), first: new Map() });
+        });
+        limited.forEach((p) => {
+            const info = permanent.get(p.pool);
+            if (!info || !p.months.length) return;
+            const names = p.chars.map(poolKey);
+            const earliest = p.months[0];
+            const latest = p.months[p.months.length - 1];
+            names.forEach((key) => {
+                if (!info.first.has(key) || earliest < info.first.get(key)) info.first.set(key, earliest);
+            });
+            if (latest >= info.month) {
+                info.month = latest;
+                info.names = new Set(names);
+            }
+        });
+        byKey.forEach((home, key) => {
+            const current = permanent.get(home);
+            if (!current || !current.baseline || current.month <= current.baseline || current.names.has(key)) return;
+            const candidates = [...permanent].filter(([, info]) => info.month > current.baseline && info.names.has(key));
+            candidates.sort(([, a], [, b]) => b.month.localeCompare(a.month) || b.first.get(key).localeCompare(a.first.get(key)));
+            if (candidates.length) byKey.set(key, candidates[0][0]);
+        });
         return (name) => byKey.get(poolKey(name)) || '';
+    }
+
+    // 角色名稱 → 第一次推出的時間與來源
+    function buildDebutLookup(pools, roster) {
+        const index = buildCharacterIndex(roster);
+        const characters = Array.isArray(roster?.characters) ? roster.characters : [];
+        const manual = new Map(characters.filter((c) => c && c.debut).map((c) => [poolKey(c.name), c.debut]));
+        const defaults = new Set();
+        const firstVersion = new Map();
+        const generations = new Map();
+        const appearances = new Map();
+        pools.forEach((p) => {
+            if (p.kind !== 'limited' || p.months.length) return;
+            defaults.add(p.pool);
+            const year = p.pool.match(/世代\s*(20\d{2})\s*$/);
+            if (year) p.chars.forEach((name) => {
+                const key = poolKey(name);
+                if (!generations.has(key)) generations.set(key, year[1]);
+            });
+        });
+        pools.forEach((p) => {
+            if (isSpecialLimitedPool(p.pool)) return;
+            const month = p.kind === 'limited' ? p.months[0] : poolSourceDate(p.source).slice(0, 7);
+            if (!month) return;
+            if (p.kind === 'limited' && (!firstVersion.has(p.pool) || month < firstVersion.get(p.pool))) firstVersion.set(p.pool, month);
+            p.chars.forEach((name) => {
+                const key = poolKey(name);
+                if (!appearances.has(key) || month < appearances.get(key).month) appearances.set(key, { pool: p, month });
+            });
+        });
+        return (name) => {
+            const character = lookupCharacter(index, name);
+            const key = poolKey(character ? character.name : baseCharacterName(name));
+            const debut = manual.get(key);
+            if (debut) return { date: debut, source: 'roster' };
+            const first = appearances.get(key);
+            if (first) {
+                const { pool: p, month } = first;
+                const known = p.kind === 'collab' || !defaults.has(p.pool)
+                    ? !p.pool.includes('複刻')
+                    : month >= '2023-04' && month > firstVersion.get(p.pool);
+                if (known) return { date: month, source: 'pool' };
+            }
+            const year = generations.get(key);
+            return year ? { date: year, source: 'generation' } : { date: '', source: '' };
+        };
     }
 
     // 期間限定的卡池：特定活動或節日才開的轉蛋 (聖誕節、暑假、新娘、學院)，不像祭典每個月都有。
@@ -281,7 +362,8 @@
     }
 
     const api = {
-        poolKey, readPools, eventMonth, matchingPools, poolsForEvent, buildLimitedLookup, isPeriodPool,
+        poolKey, readPools, eventMonth, matchingPools, poolsForEvent, buildLimitedLookup, buildDebutLookup, isPeriodPool,
+        isSpecialLimitedPool, poolSourceDate,
         readNameFixes, resolveName, isDistinct, applyNameFix,
         CHARACTER_NOTE_TAGS, splitCharacterName, baseCharacterName, fixCharacterName,
         buildCharacterIndex, lookupCharacter

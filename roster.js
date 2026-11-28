@@ -222,7 +222,7 @@
 
     // characters.json 的寫法：一隻角色一行，依編號排序
     function formatRoster(data) {
-        const order = ['id', 'name', 'no', 'element', 'kind', 'new', 'aliases', 'poolAliases', 'forms'];
+        const order = ['id', 'name', 'no', 'element', 'kind', 'debut', 'new', 'aliases', 'poolAliases', 'forms'];
         const line = (c) => {
             const keys = [...order.filter((k) => k in c), ...Object.keys(c).filter((k) => !order.includes(k))];
             return `{${keys.map((k) => `${JSON.stringify(k)}: ${JSON.stringify(c[k])}`).join(', ')}}`;
@@ -320,6 +320,11 @@
             if (!KINDS[c.kind]) throw new Error('類別不正確');
             out.kind = c.kind;
         }
+        const debut = clean(c.debut);
+        if (c.debut != null && (typeof c.debut !== 'string' || (debut && !/^\d{4}$/.test(debut) && !MONTH_RE.test(debut)))) {
+            throw new Error('第一次推出要寫成 2024 或 2024-05');
+        }
+        if (debut) out.debut = debut;
         if (keepNew && c.new === true) out.new = true;
         const seen = new Set([poolKey(name)]);
         const uniq = (n) => { const k = poolKey(n); if (!k || seen.has(k)) return false; seen.add(k); return true; };
@@ -423,6 +428,7 @@
                 merged.forms = [...(target.forms || []), ...(source.forms || [])];
             }
             if (!merged.element && source.element) merged.element = source.element;
+            if (!merged.debut && source.debut) merged.debut = source.debut;
             if (source.poolAliases) merged.poolAliases = { ...source.poolAliases, ...(target.poolAliases || {}) };
             if (op.from) {
                 delete next.chars[op.from];
