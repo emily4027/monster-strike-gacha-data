@@ -4,3 +4,8 @@ scraper/pool-items.json
 scraper/pool-report.md
 .cache/
 backup/firestore/*.before-restore-*.json
+
+# TEAM.md 根目錄必備忽略項（2026-11-28 全專案統一）
+*.bak
+__pycache__/
+*.env
