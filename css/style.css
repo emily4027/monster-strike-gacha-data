@@ -356,7 +356,7 @@ body.edit-mode .normal-only { display: none; }
 .roster-id { font-size: 0.75rem; color: var(--ms-text-faint); font-family: monospace; }
 .issue-badge { font-size: 0.75rem; padding: 2px 8px; border-radius: 10px; background: #fff3cd; color: #7a5b00; border: 1px solid #ffe08a; }
 .issue-badge.issue-new, .issue-badge.issue-missing { background: #f8d7da; color: #842029; border-color: #f1aeb5; }
-.issue-badge.issue-pending { background: #e2e3e5; color: #41464b; border-color: #c4c8cb; }
+.issue-badge.issue-pending, .issue-badge.issue-outside { background: #e2e3e5; color: #41464b; border-color: #c4c8cb; }
 .roster-form { display: grid; gap: 10px; padding: 12px; background: var(--ms-surface-2); border: 1px solid var(--ms-border); border-radius: 8px; }
 .roster-form label { font-size: 0.85rem; font-weight: 600; color: var(--ms-text-muted); display: block; margin-bottom: 2px; }
 .roster-form .hint { font-size: 0.8rem; color: var(--ms-text-faint); font-weight: 400; }

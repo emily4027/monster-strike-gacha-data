@@ -50,13 +50,7 @@ function applyPools({ pools, roster, elements, overrides, items, flags }) {
     const withElements = R.applyElements(roster, merged.elements, table);
     const converted = R.poolsToIds(result.data, withElements.data);
     // 進了卡池 (名冊) 的名稱從屬性表拿掉，屬性帶進名冊
-    const inRoster = (n) => R.findCharacter(converted.data, n);
-    const nextTable = {};
-    Object.entries(withElements.table).forEach(([n, e]) => {
-        const c = inRoster(n);
-        if (!c) nextTable[n] = e;
-        else if (e && !c.element) c.element = e;
-    });
+    const moved = R.moveRosterElements(converted.data, withElements.table);
     result.flags.push(...merged.flags, ...(Array.isArray(flags) ? flags : []));
 
     const added = [...converted.added, ...withElements.added];
@@ -69,8 +63,8 @@ function applyPools({ pools, roster, elements, overrides, items, flags }) {
     if (withElements.others) lines.push(...(added.length || withElements.filled ? [] : ['### 角色名冊', '']), `- 屬性表（elements.json，名冊以外的角色）補上 ${withElements.others} 個名稱的屬性`);
     return {
         poolsText: formatPoolsJson(converted.pools),
-        rosterText: R.formatRoster(converted.data),
-        elementsText: formatElements({ ...(elements || {}), elements: nextTable }),
+        rosterText: R.formatRoster(moved.data),
+        elementsText: formatElements({ ...(elements || {}), elements: moved.table }),
         report: describePoolChanges(result) + (lines.length ? lines.join('\n') + '\n' : ''),
         changes: result.changes.length, added: added.length, flags: result.flags.length
     };

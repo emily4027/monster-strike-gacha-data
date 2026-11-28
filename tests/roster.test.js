@@ -355,3 +355,60 @@ test('卡池 PR：公告屬性欄的名冊以外角色寫進 elements.json，進
     assert.deepEqual(r.characters.map((c) => [c.id, c.name, c.element]), [['c0001', '洛基', '闇'], ['c0010', '新卡池角色', '火']]);
     assert.deepEqual(JSON.parse(out.elementsText).elements, { '一休': '闇', '常駐甲': '水' });
 });
+
+test('名冊以外的角色：列出屬性表和剛標成常駐的名稱，名冊有的 (別名、形態、還沒編號的) 不列', () => {
+    const base = ROSTER();
+    let e = R.applyOp(base, null, { type: 'regular', name: '一休' });
+    e = R.applyOp(base, e, { type: 'add', character: { name: '鄭和', kind: 'period' }, original: '鄭和' });
+    const data = R.applyEdits(base, e).data;
+    const table = { '伊能忠敬': '水', '鄭 和': '火', '慈愛天使 瑪娜': '光', '一休': '', '空': '' };
+    const names = (q) => R.outsideRows(data, e, table, q).map((r) => r.character.name);
+    assert.deepEqual(names(), ['伊能忠敬', '一休', '空']);
+    const [first, second] = R.outsideRows(data, e, table);
+    assert.deepEqual(first.character, { id: '', name: '伊能忠敬', element: '水', missing: true, outside: true });
+    assert.equal('element' in second.character, false);
+    assert.equal(first.issues[0].type, 'outside');
+    // 搜尋：完整名稱兩邊都沒有時多一列可以加
+    assert.deepEqual(names('伊能忠敬'), ['伊能忠敬']);
+    assert.deepEqual(names('新角色'), ['新角色']);
+    assert.match(R.outsideRows(data, e, table, '新角色')[0].issues[0].text, /都沒有這個名稱/);
+    assert.deepEqual(names('瑪娜'), []);
+    assert.deepEqual(names('鄭和'), []);
+});
+
+test('判錯成常駐的加回名冊：標常駐的紀錄拿掉，編號後從屬性表移出並帶屬性，還沒編號的留著', () => {
+    const base = ROSTER();
+    const table = { '鄭和': '火', '心靈相通的宇宙冒險家 鄭和': '火', '伊能忠敬': '水' };
+    let e = R.applyOp(base, null, { type: 'regular', name: '鄭和' });
+    e = R.applyOp(base, e, { type: 'regular', name: '一休' });
+    e = R.applyOp(base, e, { type: 'add', original: '鄭和',
+        character: { name: '鄭和', kind: 'period', forms: [{ name: '心靈相通的宇宙冒險家 鄭和' }] } });
+    assert.deepEqual(e.regulars, ['一休']);
+    // 卡池 PR 開著 (skipAdds)：還沒編號，屬性表不動
+    const wait = R.foldEdits(base, { pools: [] }, e, { skipAdds: true });
+    assert.deepEqual(R.moveRosterElements(wait.data, table).table, table);
+    const moved = R.moveRosterElements(R.foldEdits(base, { pools: [] }, e).data, table);
+    assert.deepEqual(moved.table, { '伊能忠敬': '水' });
+    assert.equal(R.findCharacter(moved.data, '鄭和').element, '火');
+    assert.equal(R.findCharacter(moved.data, '鄭和').kind, 'period');
+    // 下次執行：修改檔只剩還沒寫回的，不會再加回屬性表
+    const pruned = R.pruneEdits(moved.data, e, null, moved.table);
+    assert.deepEqual([pruned.adds, pruned.regulars], [[], ['一休']]);
+    assert.deepEqual(R.pruneEdits(moved.data, { regulars: ['鄭和'] }, null, moved.table).regulars, []);
+});
+
+test('屬性表的名稱合併成名冊角色的別名：帶進來的屬性不會被下次寫回蓋掉', () => {
+    const base = { characters: [{ id: 'c0003', name: '約兒・佛傑' }] };
+    let e = R.applyOp(base, null, { type: 'regular', name: '約兒' });
+    e = R.applyOp(base, e, { type: 'merge', fromName: '約兒', into: 'c0003', as: 'alias' });
+    assert.deepEqual(e.regulars, []);
+    const moved = R.moveRosterElements(R.foldEdits(base, { pools: [] }, e).data, { '約兒': '闇' });
+    assert.deepEqual(moved.table, {});
+    assert.equal(moved.data.characters[0].element, '闇');
+    const pruned = R.pruneEdits(moved.data, e, null, {});
+    assert.deepEqual(pruned.chars, {});
+    assert.equal(R.foldEdits(moved.data, { pools: [] }, pruned).data.characters[0].element, '闇');
+    // 還有別的修改沒寫回的照舊留著
+    const more = R.applyOp(moved.data, e, { type: 'save', id: 'c0003', character: { name: '約兒・佛傑', element: '闇', kind: 'collab', aliases: ['約兒'] } });
+    assert.equal(Object.keys(R.pruneEdits(moved.data, more, null, {}).chars).length, 1);
+});

@@ -183,6 +183,19 @@
         return Object.fromEntries(listOf(data).filter((c) => ELEMENT_RE.test(c.element || '')).map((c) => [c.name, c.element]));
     }
 
+    // 已編號的角色從屬性表移出，有缺的屬性帶進名冊。
+    function moveRosterElements(data, table) {
+        const roster = { ...data, characters: listOf(data).map((c) => ({ ...c })) };
+        const { byKey } = indexRoster(roster);
+        const nextTable = Object.fromEntries(Object.entries(table || {}).filter(([name, element]) => {
+            const c = byKey.get(poolKey(name));
+            if (!c || c.pending) return true;
+            if (!c.element && ELEMENT_RE.test(element || '')) c.element = element;
+            return false;
+        }));
+        return { data: roster, table: nextTable };
+    }
+
     // 公告讀到的屬性寫回：名冊有的角色補上屬性 (已經有的不覆蓋)；名冊沒有的 (常駐、★5、合作禮包…) 寫進屬性表，不編號。
     //   名冊只放 ★6 的限定、期間限定、合作 (轉蛋) 角色，這些都會從卡池進來。
     //   table：elements.json 的 elements ({ 名稱: 屬性 })。回傳 { data, table, added: [] (相容，永遠是空的), others: 寫進屬性表的數量, filled }
@@ -392,6 +405,8 @@
             }
             next.adds = next.adds.filter((c) => poolKey(c.name) !== poolKey(op.original || character.name));
             next.adds.push(character);
+            const keys = new Set(namesOf(character).map(poolKey));
+            next.regulars = next.regulars.filter((n) => !keys.has(poolKey(n)));
         } else if (type === 'merge') {
             const target = listOf(current).find((c) => c.id === op.into && !c.pending);
             const source = op.from ? listOf(current).find((c) => c.id === op.from && !c.pending)
@@ -416,6 +431,7 @@
                 next.adds = next.adds.filter((c) => poolKey(c.name) !== poolKey(source.name));
             }
             next.chars[op.into] = cleanCharacter({ ...merged, id: op.into }, false);
+            if (op.fromName) next.regulars = next.regulars.filter((n) => poolKey(n) !== poolKey(op.fromName));
         } else if (type === 'regular') {
             // 抽卡紀錄裡、名冊沒有的名稱是常駐 (或 ★5 等) 角色：不放名冊，寫進屬性表 (elements.json)，不再提示
             const name = clean(op.name);
@@ -507,7 +523,7 @@
         const changed = Object.keys(edits.chars).length + Object.keys(edits.merged).length + added + edits.distinct.length
             + edits.pools.length + edits.unpools.length + edits.regulars.length;
         // 管理員標成常駐的名稱：寫進屬性表 (fold-roster.js)；名冊裡已經有的不算
-        const regulars = edits.regulars.filter((n) => !findCharacter(roster, n));
+        const regulars = edits.regulars.filter((n) => !rosterByKey.has(poolKey(n)));
         return { data: roster, pools: remapped, changed, skipped, orphans, regulars };
     }
 
@@ -519,22 +535,44 @@
         const { byId, byKey } = indexRoster(data);
         const have = new Set(((data && data.distinct) || []).map(([a, b]) => pairKey(a, b)));
         const list = (poolsData && poolsData.pools) || [];
+        const tableKeys = new Set(Object.keys(table || {}).map(poolKey));
         const inPool = (p) => { const i = findVersion(list, p.pool, p.month); return i >= 0 && (list[i].chars || []).includes(p.id); };
         // 角色已經被合併掉 (名冊沒有這個編號) 的也清掉：寫回時已經換成併進去的那隻
         return {
-            chars: Object.fromEntries(Object.entries(edits.chars).filter(([id, c]) => byId.has(id) && !same(cleanCharacter({ ...c, id }, true), cleanCharacter(byId.get(id), true)))),
+            // 修改檔沒有屬性、名冊有：寫回時從屬性表帶進來的，其他都一樣就算寫回了 (不然下次寫回會把屬性蓋掉)
+            chars: Object.fromEntries(Object.entries(edits.chars).filter(([id, c]) => byId.has(id)
+                && !same(cleanCharacter({ ...c, id, element: c.element || byId.get(id).element }, true), cleanCharacter(byId.get(id), true)))),
             merged: Object.fromEntries(Object.entries(edits.merged).filter(([from]) => byId.has(from))),
             adds: edits.adds.filter((c) => !byKey.has(poolKey(c.name))),
             distinct: edits.distinct.filter((k) => !have.has(k)),
             pools: poolsData ? edits.pools.filter((p) => byId.has(p.id) && !inPool(p)) : edits.pools,
             unpools: poolsData ? edits.unpools.filter((p) => byId.has(p.id) && inPool(p)) : edits.unpools,
-            regulars: table ? edits.regulars.filter((n) => !Object.keys(table).some((k) => poolKey(k) === poolKey(n))) : edits.regulars
+            regulars: edits.regulars.filter((n) => !byKey.has(poolKey(n)) && !tableKeys.has(poolKey(n)))
         };
     }
 
     // =====================================================
     // 編輯模式：有狀況的角色
     // =====================================================
+    // data 是已套用修改檔的名冊，包含還沒編號的新角色。
+    function outsideRows(data, edits, table, search) {
+        const { byKey } = indexRoster(data);
+        const rows = new Map();
+        const makeRow = (name, text, element) => ({
+            character: { id: '', name, ...(element ? { element } : {}), missing: true, outside: true },
+            issues: [{ type: 'outside', text }]
+        });
+        const entries = [...Object.entries(table || {}), ...readEdits(edits).regulars.map((name) => [name, ''])];
+        entries.forEach(([name, element]) => {
+            const key = poolKey(name);
+            if (key && !byKey.has(key) && !rows.has(key)) rows.set(key, makeRow(name, '在屬性表，當成常駐等其他角色', element));
+        });
+        const q = poolKey(search);
+        const shown = [...rows].filter(([key]) => key.includes(q)).map(([, row]) => row);
+        if (q && !byKey.has(q) && !rows.has(q)) shown.push(makeRow(clean(search), '名冊和屬性表都沒有這個名稱'));
+        return shown;
+    }
+
     // 每隻角色的狀況，依嚴重程度排序。回傳 [{ character, issues: [{ type, text }] }]，有狀況的在前
     //   options.inPool(name)：這個名稱在不在任何卡池裡
     //   options.similarOf：Map<名稱, [只差一個字的其他名稱]> (catalog.js 的 findSimilarNames)
@@ -576,9 +614,9 @@
 
     const api = {
         ID_RE, KINDS, FORMS, NOTE, namesOf, indexRoster, findCharacter, nextId, addCharacter,
-        poolsToNames, poolsToIds, rosterOverrides, rosterElements, applyElements, formatRoster,
+        poolsToNames, poolsToIds, rosterOverrides, rosterElements, applyElements, moveRosterElements, formatRoster,
         readEdits, mergeTarget, cleanCharacter, applyEdits, applyOp, foldEdits, pruneEdits, rosterIssues, hasDexNumbers,
-        applyPoolEdits, nameClash
+        applyPoolEdits, nameClash, outsideRows
     };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     else root.Roster = api;

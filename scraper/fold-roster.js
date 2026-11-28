@@ -56,11 +56,19 @@ async function main() {
 
     // 2. 剩下的寫回檔案
     const out = R.foldEdits(committed, committedPools, R.pruneEdits(committed, edits, committedPools, table), { skipAdds });
+    // 進了名冊的名稱從屬性表拿掉，屬性帶進名冊
+    const moved = R.moveRosterElements(out.data, table);
+    const nextTable = moved.table;
     // 管理員標成常駐的名稱寫進屬性表 (屬性不知道，空字串)
-    const nextTable = { ...table };
-    out.regulars.forEach((n) => { if (!Object.keys(nextTable).some((k) => poolKey(k) === poolKey(n))) nextTable[n] = ''; });
+    const tableKeys = new Set(Object.keys(nextTable).map(poolKey));
+    out.regulars.forEach((n) => {
+        const key = poolKey(n);
+        if (tableKeys.has(key)) return;
+        tableKeys.add(key);
+        nextTable[n] = '';
+    });
     const newElements = formatElements({ ...committedElements, elements: nextTable });
-    const newRoster = R.formatRoster(out.data);
+    const newRoster = R.formatRoster(moved.data);
     const newPools = formatPoolsJson(out.pools);
     console.log(`名冊：寫回 ${out.changed} 項修改${out.skipped ? `，${out.skipped} 隻新角色等卡池 PR 處理完再編號` : ''}`);
     // 卡池裡名冊沒有的編號：已自動處理，用 ::warning:: 標在 Actions 的執行結果，請管理員確認

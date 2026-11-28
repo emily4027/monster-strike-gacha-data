@@ -567,16 +567,25 @@ test('新系列轉蛋：有 α 的收進卡池，沒有的標出來；推測名�
     assert.deepEqual(lists.changes.map((c) => c.chars), [['達太喵α', '莫斯科蘿兒α', 'Two for all α', '奈特梅雅α']]);
 });
 
-test('新系列轉蛋：期間限定角色段落裡的 (沒有 α) 和名冊標成期間限定的收進卡池，名冊標常駐的不收', () => {
+test('新系列轉蛋：期間限定角色段落裡的 (沒有 α) 和名冊標成期間限定的收進卡池；屬性表有的不收，但有 α 的照收', () => {
     const period = '<h4>介紹在轉蛋中登場的期間限定角色</h4><p>水屬性 ★6 飛舞於球場之音樂的大天使 聖德芬（獸神化）</p>';
     const html = NEW_SERIES('<h5>★6 稱號 甲α（獸神化後）</h5><h5>★6 心靈相通的宇宙冒險家 鄭和（獸神化後）</h5><h5>★6 踏遍未知的宇宙測量家 伊能忠敬（獸神化後）</h5>', period);
     const data = X.extractPoolData(html);
     assert.deepEqual(data.limited[0].specials, ['飛舞於球場之音樂的大天使 聖德芬']);
     assert.equal(data.elementOf['飛舞於球場之音樂的大天使 聖德芬'], '水');
     const r = X.planPoolChanges(POOLS(), [{ event: { event: '2026-12月 某新系列', date: '2026-12-02', tag: 'honke', source: 's' }, data }],
-        { kinds: { [poolKey('鄭和')]: 'period', [poolKey('甲α')]: 'regular' } });
-    assert.deepEqual(r.changes.map((c) => c.chars), [['鄭和', '飛舞於球場之音樂的大天使 聖德芬']]);
-    assert.ok(r.flags.some((f) => f.message.startsWith('「甲α（名冊標成常駐）」「伊能忠敬」當成常駐角色')));
+        { kinds: { [poolKey('鄭和')]: 'period', [poolKey('甲α')]: 'regular', [poolKey('伊能忠敬')]: 'regular' } });
+    assert.deepEqual(r.changes.map((c) => c.chars), [['甲α', '鄭和', '飛舞於球場之音樂的大天使 聖德芬']]);
+    assert.ok(r.flags.some((f) => f.message.startsWith('「甲α」在屬性表（當成常駐）但名稱有 α')));
+    assert.ok(r.flags.some((f) => f.message.startsWith('「伊能忠敬（屬性表有這個名稱）」當成常駐角色') && /名冊以外的角色/.test(f.message) && /加進名冊/.test(f.message)));
+    // 獸神化後的名稱才有 α 的也照收；在期間限定段落但屬性表有、沒有 α 的照舊不收
+    const event = { event: '2026-12月 某新系列', date: '2026-12-02', tag: 'honke', source: 's' };
+    const full = X.extractPoolData(NEW_SERIES('<h5>★6 稱號 甲乙（獸神化後）</h5>'));
+    full.limited[0].fulls = full.limited[0].names.map(() => '稱號 甲乙α');
+    const byFull = X.planPoolChanges(POOLS(), [{ event, data: full }], { kinds: Object.fromEntries(full.limited[0].names.map((n) => [poolKey(n), 'regular'])) });
+    assert.deepEqual(byFull.changes.map((c) => c.chars), [full.limited[0].names]);
+    const special = X.planPoolChanges(POOLS(), [{ event, data: X.extractPoolData(html) }], { kinds: { [poolKey('飛舞於球場之音樂的大天使 聖德芬')]: 'regular' } });
+    assert.deepEqual(special.changes.map((c) => c.chars), [['甲α']]);
 });
 
 test('新系列轉蛋：有限定角色表的祭典 (世足激獸神) 不受影響，沒有 α 的特別造型照收', () => {

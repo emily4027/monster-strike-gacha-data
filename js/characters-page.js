@@ -477,6 +477,16 @@ document.addEventListener('DOMContentLoaded', () => {
             return;
         }
         const data = roster.data;
+        const filter = els.issueFilter.value;
+        if (filter === 'outside') {
+            const all = Roster.outsideRows(data, roster.edits, elementTable);
+            const search = els.search.value;
+            const shown = poolKey(search) ? Roster.outsideRows(data, roster.edits, elementTable, search) : all;
+            els.summary.textContent = `名冊以外的角色 ${all.length} 隻`
+                + (shown !== all ? `（符合條件 ${shown.length} 隻）` : '');
+            showRosterRows(shown);
+            return;
+        }
         if (!rosterSimilar) rosterSimilar = findSimilarNames(data.characters.map((c) => c.name));
         const inPoolKeys = new Set(pools.flatMap((p) => p.chars).map(poolKey));
         const rows = Roster.rosterIssues(data, {
@@ -484,7 +494,6 @@ document.addEventListener('DOMContentLoaded', () => {
             similarOf: rosterSimilar,
             recordNames: buildCatalog(records, { rename: fixedName }).map((e) => e.name).filter((n) => !isOutsideRoster(n))
         });
-        const filter = els.issueFilter.value;
         const isIssue = (r) => r.issues.some((i) => i.type !== 'pending');
         const byFilter = !filter ? rows
             : filter === 'issues' ? rows.filter(isIssue)
@@ -495,6 +504,10 @@ document.addEventListener('DOMContentLoaded', () => {
 
         els.summary.textContent = `名冊 ${data.characters.length} 隻角色，有狀況 ${rows.filter(isIssue).length} 隻`
             + (shown.length !== rows.length ? `（符合條件 ${shown.length} 隻）` : '');
+        showRosterRows(shown);
+    }
+
+    function showRosterRows(shown) {
         els.list.replaceChildren(...shown.map(renderRosterRow));
         els.empty.hidden = shown.length > 0;
         els.empty.textContent = shown.length > 0 ? '' : '沒有符合的角色。';
@@ -602,12 +615,16 @@ document.addEventListener('DOMContentLoaded', () => {
         save.type = 'submit';
         actions.appendChild(save);
         // 名冊只放 ★6 的限定、期間限定、合作：常駐、★5、合作禮包等標成常駐，寫進屬性表，不再提示
-        if (c.missing) actions.appendChild(smallButton('是常駐等其他角色（不放名冊）', 'btn-outline-secondary',
+        if (c.missing && !c.outside) actions.appendChild(smallButton('是常駐等其他角色（不放名冊）', 'btn-outline-secondary',
             () => saveRosterOp({ type: 'regular', name: c.name }, '', error)));
         form.addEventListener('submit', (e) => {
             e.preventDefault();
             error.textContent = '';
             const character = read();
+            if (c.outside && !character.kind) {
+                error.textContent = '請選類別（名冊只放限定、期間限定、合作）';
+                return;
+            }
             const clash = Roster.nameClash(roster.data, c.id, character);
             if (clash) { error.replaceChildren(renderClash(c, clash, error)); return; }
             const op = c.id ? { type: 'save', id: c.id, character } : { type: 'add', character, original: c.name };

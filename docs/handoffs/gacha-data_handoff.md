@@ -1,8 +1,8 @@
 # gacha-data 元件 Session 交接檔
 
-> 下一任只靠本檔＋`../monster-strike-toolbox/PROGRESS.md` 接手。最後更新：2026-11-29。前任：`local_7638d3a5-2aa7-4e30-baff-ec6f1eaa113a`。
+> 下一任只靠本檔＋`../monster-strike-toolbox/PROGRESS.md` 接手。最後更新：2026-11-29（1.6.0）。負責：`local_c8c5904c-94df-43eb-b1ce-fcba7d1c3639`；前任 `local_7638d3a5-2aa7-4e30-baff-ec6f1eaa113a`（已封存）。
 
-## 現況（1.5.0，線上 origin/main = fcbd943，136 測試全過，tag v1.5.0）
+## 現況（1.6.0，139 測試全過，tag v1.6.0）
 沒有做到一半的工作。各版細節看 `CHANGELOG.md`、`docs/notes/gacha-data/`。
 - 1.0.0 上線；1.0.1 爬蟲 push 前 rebase、卡池孤兒編號自動處理。
 - 1.1.0 新系列轉蛋只收限定角色（有 α／期間限定段落／名冊標過的）。
@@ -10,6 +10,7 @@
 - 1.3.0 回補 2022-10 起的合作卡池（使用者決定最早到 2022-10-01），PR #6 已 Merge。
 - 1.3.1、1.4.0 是別的 Session 在這個 repo 做的（懸浮選單開關、深淺色）。發版前先 `git pull` 看最新 tag。
 - 1.5.0 `pools.js` 共用角色查詢 `buildCharacterIndex`／`lookupCharacter`。
+- 1.6.0 角色頁可把名冊以外的角色加回名冊、α 優先於屬性表、過時說明已改（見 `docs/notes/gacha-data/2026-11-29-名冊以外的角色可加回.md`）。
 
 ## 使用者已決定
 - 共用名冊採「B 精簡版」：各工具照舊存名稱，查不到就不連結；不發屬性表 ID（見 `docs/notes/gacha-data/2026-11-28-共用名冊評估.md`）。
@@ -17,13 +18,10 @@
 - 輝夜姬、地獄樂兩期是「合作混本家限定」。
 
 ## 未提交／未上傳
-- 工作區乾淨。本機 main 比 origin 多幾個只改文件或設定的 commit（別的 Session 的 1915b4e 文件搬家、2a55581 .gitignore，加上本檔），照小改動規則等下一批一起 push。
+- 無（1.6.0 那批已一起 push）。
 
 ## 未完成／未驗證
-- 【可做】1.2.0 之後過時的說明（還沒改）：
-  - README「只收限定角色」段仍寫「名冊類別是常駐的一律不收」，實際是「屬性表有的名稱不收」。
-  - 爬蟲提醒叫管理員「到角色頁把類別改成期間限定」，但被判成常駐的角色不在名冊、沒有類別可改，要先「加進名冊」；已在 `elements.json` 的名稱目前編輯模式不會列出來，沒有入口可以加回。
-- 【可做】屬性表的名稱一律當常駐（`scraper/apply-pools.js` 的 `kinds`），裡面若有帶 α 的名稱，新系列公告會被誤判成常駐不收。2026-11-29 查過目前 0 個，之後爬蟲加進來的要留意。
+- 【未驗證】「名冊以外的角色」的「加進名冊」實際存檔、隔天編號並從屬性表拿掉：要管理員登入，等實際用到時看。
 - 【未驗證】「是常駐」按鈕實際存檔、隔天寫回 `elements.json`；改名後的提醒 alert。都要管理員登入，等使用者實際用到時看。
 - 【未驗證】workflow 的 `git pull --rebase` 遇到別人 commit、真的孤兒編號：只在本機或測試模擬過。
 - 【未驗證】回補的舊合作卡池，和使用者抽卡紀錄裡的活動名稱對不對得上。
@@ -34,5 +32,5 @@
 - 看爬蟲：`gh run list --workflow scrape.yml -L 5`（2026-11-28 12:48 UTC 那次成功）；卡池 PR：`gh pr list --head pools-update`。
 
 ## 在跑的背景工作
-- 無。爬蟲每天排程。本機 8001 伺服器已關；2026-11-28 前任自己開 http.server 被權限擋下，需要瀏覽器實測時請使用者開或允許。
+- 無。爬蟲每天排程。注意：封存同資料夾的 Session 推定會停掉在跑的 Codex（2026-11-29 發生過，結束 hook 會關掉同資料夾的 broker），等 Codex 做完再封存。瀏覽器實測用 preview_start 的 `catalog`（8001，設定在上層 `.claude/launch.json`）。
 - 本機測試：`node --test tests/`（在 gacha-data repo 根目錄）。網頁要從 `Monster-Strike` 資料夾開伺服器（用根相對路徑）。

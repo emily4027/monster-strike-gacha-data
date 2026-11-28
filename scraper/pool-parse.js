@@ -435,7 +435,7 @@ function withPeriodSections(lists, html, elementOf) {
 }
 
 // 新系列轉蛋 (小標題的名單) 的角色是不是限定：名稱 (獸神化前或後) 有 α、在期間限定角色段落裡、
-// 或名冊標成期間限定／限定的才算；名冊標成常駐的一律不算。其他的 (例如「銀河冒險 II」的鄭和) 當成常駐，不收進卡池
+// 或名冊標成期間限定／限定的才算；屬性表有的名稱只有含 α 才收。其他的 (例如「銀河冒險 II」的鄭和) 當成常駐，不收進卡池
 //   公告的文字格式分不出季節限定和常駐的新系列，所以看角色。名冊的類別由 apply-pools.js 放在 overrides.kinds
 const HAS_ALPHA_RE = /α/;
 function headingListLimited(list) {
@@ -444,15 +444,16 @@ function headingListLimited(list) {
     const specials = new Set((list.specials || []).map(poolKey));
     const keep = [];
     const regular = [];
+    const alphaInTable = [];
     list.names.forEach((n, i) => {
         const kind = kindOf(n);
         const full = (list.fulls || [])[i] || '';
-        const limited = kind === 'regular' ? false
-            : kind === 'period' || kind === 'limited' || specials.has(poolKey(n)) || HAS_ALPHA_RE.test(n) || HAS_ALPHA_RE.test(full);
-        if (limited) keep.push(n);
-        else regular.push(kind === 'regular' ? `${n}（名冊標成常駐）` : n);
+        const alpha = HAS_ALPHA_RE.test(n) || HAS_ALPHA_RE.test(full);
+        if (alpha && kind === 'regular') alphaInTable.push(n);
+        if (alpha || (kind !== 'regular' && (kind === 'period' || kind === 'limited' || specials.has(poolKey(n))))) keep.push(n);
+        else regular.push(kind === 'regular' ? `${n}（屬性表有這個名稱）` : n);
     });
-    return { keep, regular };
+    return { keep, regular, alphaInTable };
 }
 
 // ---- 名稱比對 ----
@@ -837,11 +838,13 @@ function planHonke(poolsData, item, earlierFlags) {
     if (data.limited.some((l) => l.fromHeadings)) {
         const lists = data.limited.map((l) => {
             if (!l.fromHeadings) return l;
-            const { keep, regular } = headingListLimited(l);
+            const { keep, regular, alphaInTable } = headingListLimited(l);
+            alphaInTable.forEach((n) => flag(`「${n}」在屬性表（當成常駐）但名稱有 α，已當成限定收進卡池。`));
             if (regular.length) {
-                flag(keep.length
-                    ? `「${regular.join('」「')}」當成常駐角色（名稱沒有 α），沒有收進卡池；如果其實是限定，請到角色頁把類別改成期間限定`
-                    : `這期新系列的角色（${regular.join('、')}）都當成常駐角色（名稱沒有 α），沒有建立限定卡池；如果其實是限定，請到角色頁把類別改成期間限定`);
+                const skipped = keep.length
+                    ? `「${regular.join('」「')}」當成常駐角色（名稱沒有 α），沒有收進卡池`
+                    : `這期新系列的角色（${regular.join('、')}）都當成常駐角色（名稱沒有 α），沒有建立限定卡池`;
+                flag(skipped + '；如果其實是限定，請到角色頁編輯模式，在「狀況」選「名冊以外的角色（屬性表）」，找到角色並選好類別後按「加進名冊」，隔天編號後用「出自卡池」加回這期。');
             }
             const kept = new Set(keep.map(poolKey));
             return { ...l, names: keep,
