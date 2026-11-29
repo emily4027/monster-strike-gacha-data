@@ -1,6 +1,6 @@
 # gacha-data 元件 Session 交接檔
 
-> 下一任只靠本檔＋`../monster-strike-toolbox/PROGRESS.md` 接手。最後更新：2026-11-29（1.9.0）。負責：`local_1f33596c-5ada-47bf-8da1-e950efdaa629`；前任 `local_51ce9d47-c430-44fb-b690-936b17d7254d`。
+> 下一任只靠本檔＋`../monster-strike-toolbox/PROGRESS.md` 接手。最後更新：2026-11-29（1.9.0）。負責：`local_67931a6a-1a4c-46ba-8db0-4578990035c6`；前任 `local_1f33596c-5ada-47bf-8da1-e950efdaa629`。
 
 ## 現況（1.9.0，154 測試全過，tag v1.9.0）
 沒有做到一半的工作。各版細節看 `CHANGELOG.md`、`docs/notes/gacha-data/`。
