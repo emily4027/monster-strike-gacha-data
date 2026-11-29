@@ -255,3 +255,54 @@ a.event-name {
     text-underline-offset: 3px;
 }
 a.event-name:hover { color: var(--accent-dark); text-decoration-color: currentColor; }
+
+/* --- 圖鑑編號、進化後名稱、形態列表 (只換顯示，不影響名稱比對) --- */
+.dex-no {
+    font-size: 0.75rem;
+    color: var(--ms-text-faint);
+    font-family: monospace;
+    white-space: nowrap;
+}
+.tr-badge {
+    font-size: 0.7rem;
+    line-height: 1;
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--ms-border);
+    background: var(--ms-surface-2);
+    color: var(--ms-text-muted);
+}
+.base-name {
+    font-size: 0.75rem;
+    color: var(--ms-text-faint);
+    overflow-wrap: anywhere;
+}
+.form-list-title {
+    font-size: 0.85rem;
+    font-weight: 600;
+    color: var(--ms-text-muted);
+    margin-bottom: 4px;
+}
+.form-rows {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 4px;
+}
+.form-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 10px;
+    font-size: 0.9rem;
+}
+.form-stage {
+    flex: 0 0 auto;
+    min-width: 5.5em;
+    color: var(--ms-text-muted);
+    font-size: 0.8rem;
+}
+.form-name { overflow-wrap: anywhere; }
+/* 編輯模式的形態列：譯名輸入框獨佔一行 */
+.roster-form-row .form-tr { grid-column: 1 / -1; }

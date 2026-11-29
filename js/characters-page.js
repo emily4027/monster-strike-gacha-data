@@ -33,6 +33,7 @@ document.addEventListener('DOMContentLoaded', () => {
     // =====================================================
     const SEARCH_DEBOUNCE_MS = 200;
     const TAG_LABELS = { honke: '本家', collab: '合作', free: '免費' };
+    const NAME_MODE_KEY = 'characters_name_mode_v1';   // 一般模式的名稱顯示：base 進化前 / 階段 (「獸神化」等) / final 最終形態
 
 
     // =====================================================
@@ -51,6 +52,7 @@ document.addEventListener('DOMContentLoaded', () => {
         search: $('search-input'),
         account: $('account-filter'),
         sort: $('sort-select'),
+        nameMode: $('name-mode-select'),
         pool: $('pool-filter'),
         tagFilters: [...document.querySelectorAll('.tag-filter')],
         summary: $('summary'),
@@ -78,6 +80,7 @@ document.addEventListener('DOMContentLoaded', () => {
     let rosterSimilar = null; // 名冊裡只差一個字的名稱 (名冊變動時重算)
     let openName = '';        // 存檔後重新渲染時，維持展開這個角色
     let source = 'pending';   // pending (確認登入中) | local | cloud | cloud-error
+    let nameMode = 'base';     // 一般模式卡片標題：base 本名 (進化前) | 階段 | final 最終形態 (只換顯示；角色沒有那個形態就用本名)
     let loadToken = 0;        // 登入狀態改變時，丟掉舊的讀取結果
 
 
@@ -85,6 +88,16 @@ document.addEventListener('DOMContentLoaded', () => {
     // 3. 資料整理 (讀取在 common.js)
     // =====================================================
     const fixedName = (name) => resolveName(nameFixes, name);
+
+    // 名冊角色的搜尋資料 (只供搜尋顯示，不影響名稱比對)：別名、各形態的名稱與譯名、圖鑑編號
+    function searchInfo(c) {
+        const forms = Array.isArray(c.forms) ? c.forms.filter(Boolean) : [];
+        return {
+            searchTexts: [c.name, ...(Array.isArray(c.aliases) ? c.aliases : []),
+                ...forms.flatMap((f) => [f.name, f.tr]), ...Roster.displayForms(c).map((f) => f.name)].filter(Boolean),
+            dexNos: [c.no, ...forms.map((f) => f.no)].filter(Boolean)
+        };
+    }
 
     // 疑似相同：用修正後的名稱比對，管理員標成「不同角色」的不再提示
     function updateSimilar() {
@@ -221,10 +234,14 @@ document.addEventListener('DOMContentLoaded', () => {
         const mode = els.sort.value;
         const rosterIndex = buildCharacterIndex(roster?.data, { fixes: nameFixes });
         const debutOf = mode === 'debut' ? buildDebutLookup(pools, roster?.data) : null;
+        const fullById = new Map((roster?.data?.characters || []).filter((c) => c.id).map((c) => [c.id, c]));
         all.forEach((e) => {
             const base = baseCharacterName(e.name);
             const character = lookupCharacter(rosterIndex, e.name) || (roster && Roster.findCharacter(roster.data, base));
             e.characterName = character ? character.name : base;
+            // 顯示與搜尋用的完整名冊資料 (索引裡只有精簡的欄位)；排序、分組、卡池仍用本名
+            e.rosterChar = character ? (fullById.get(character.id) || (character.forms || character.no ? character : null)) : null;
+            if (e.rosterChar) Object.assign(e, searchInfo(e.rosterChar));
             e.pool = poolOf(e, (name) => limitedOf(e.characterName) || limitedOf(name),
                 { isPeriodPool, kindOf: () => character?.kind || '' });
             if (debutOf) e.debut = debutOf(e.characterName).date;
@@ -264,7 +281,15 @@ document.addEventListener('DOMContentLoaded', () => {
         const summary = el('summary', 'catalog-summary');
 
         const main = el('div', 'catalog-main');
-        main.appendChild(el('span', `catalog-name ${elementClass(entry.name)}`, entry.name));
+        const rc = entry.rosterChar;
+        if (rc && rc.no) main.appendChild(el('span', 'dex-no', `No.${rc.no}`));
+        const shown = rc && nameMode !== 'base' ? Roster.displayName(rc, nameMode) : null;
+        const shownName = shown && shown.name !== rc.name ? shown : null;
+        main.appendChild(el('span', `catalog-name ${elementClass(entry.name)}`, shownName ? shownName.name : entry.name));
+        if (shownName) {
+            if (shownName.translated) main.appendChild(el('span', 'tr-badge', '譯'));
+            main.appendChild(el('span', 'base-name', `本名：${entry.name}`));
+        }
         if (els.sort.value === 'debut') {
             const date = entry.debut;
             main.appendChild(el('span', 'pool-badge catalog-debut', !date ? '時間不明' : date.length === 4 ? `${date} 年` : date));
@@ -401,6 +426,22 @@ document.addEventListener('DOMContentLoaded', () => {
     function renderDetail(entry) {
         const wrap = el('div', 'catalog-detail');
         if (isAdmin) wrap.appendChild(renderAdminPanel(entry));
+        const forms = entry.rosterChar ? Roster.displayForms(entry.rosterChar) : [];
+        if (forms.length > 0) {
+            const box = el('div', 'form-list');
+            box.appendChild(el('div', 'form-list-title', '形態'));
+            const ul = el('ul', 'form-rows');
+            forms.forEach((f) => {
+                const li = el('li', 'form-row');
+                li.appendChild(el('span', 'form-stage', f.form || '—'));
+                li.appendChild(el('span', 'form-name', f.name || '—'));
+                if (f.translated) li.appendChild(el('span', 'tr-badge', '譯'));
+                if (f.no) li.appendChild(el('span', 'dex-no', `No.${f.no}`));
+                ul.appendChild(li);
+            });
+            box.appendChild(ul);
+            wrap.appendChild(box);
+        }
         entry.accounts.forEach((acc) => {
             const block = el('div', 'account-block');
             const head = el('div', 'account-head');
@@ -534,7 +575,10 @@ document.addEventListener('DOMContentLoaded', () => {
             : filter === 'nodex' ? rows.filter((r) => !r.character.missing && !Roster.hasDexNumbers(r.character))
             : rows.filter((r) => r.issues.some((i) => i.type === filter));
         const q = poolKey(els.search.value);
-        const shown = !q ? byFilter : byFilter.filter((r) => Roster.namesOf(r.character).some((n) => poolKey(n).includes(q)));
+        // 編輯模式的搜尋：名稱 (含別名、形態名稱) 照舊；另外納入譯名與圖鑑編號
+        const matches = (r) => Roster.namesOf(r.character).some((n) => poolKey(n).includes(q))
+            || filterByQuery([{ name: r.character.name, ...searchInfo(r.character) }], els.search.value).length > 0;
+        const shown = !q ? byFilter : byFilter.filter(matches);
 
         els.summary.textContent = `名冊 ${data.characters.length} 隻角色，有狀況 ${rows.filter(isIssue).length} 隻`
             + (shown.length !== rows.length ? `（符合條件 ${shown.length} 隻）` : '');
@@ -648,9 +692,13 @@ document.addEventListener('DOMContentLoaded', () => {
             no.min = '1';
             no.placeholder = '圖鑑編號';
             no.value = f.no || '';
+            const ftr = el('input', 'form-control form-control-sm form-tr');
+            ftr.type = 'text';
+            ftr.placeholder = '譯名（只顯示與搜尋）';
+            ftr.value = f.tr || '';
             const remove = smallButton('移除', 'btn-outline-secondary', () => r.remove());
-            r.append(fname, ftype, no, remove);
-            r.read = () => ({ name: fname.value, form: ftype.value, no: no.value });
+            r.append(fname, ftype, no, remove, ftr);
+            r.read = () => ({ name: fname.value, form: ftype.value, no: no.value, tr: ftr.value });
             formsWrap.appendChild(r);
         };
         (c.forms || []).forEach(addFormRow);
@@ -815,6 +863,11 @@ document.addEventListener('DOMContentLoaded', () => {
         });
         els.account.addEventListener('change', render);
         els.sort.addEventListener('change', render);
+        els.nameMode.addEventListener('change', () => {
+            nameMode = els.nameMode.value;
+            S.storage.set(NAME_MODE_KEY, nameMode);
+            render();
+        });
         els.pool.addEventListener('change', render);
         els.tagFilters.forEach((c) => c.addEventListener('change', render));
 
@@ -829,6 +882,9 @@ document.addEventListener('DOMContentLoaded', () => {
     // 6. 啟動
     // =====================================================
     bindFilters();
+    els.nameMode.value = S.storage.get(NAME_MODE_KEY) || 'base';
+    if (!els.nameMode.value) els.nameMode.value = 'base';   // 存的值不在選單裡
+    nameMode = els.nameMode.value;
     // 從行事曆的卡池點角色過來：?q=角色名稱
     const query = new URLSearchParams(location.search).get('q');
     if (query) els.search.value = query;

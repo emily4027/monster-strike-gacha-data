@@ -455,3 +455,71 @@ test('第一次推出隨新增與儲存保留，合併時只補上目標缺少�
     assert.equal(saved.chars.c0001.debut, '2022');
     assert.equal(R.applyOp(roster, saved, merge).chars.c0001.debut, '2022');
 });
+
+// ---- 形態譯名 tr、圖鑑編號顯示 (只供顯示與搜尋) ----
+test('cleanCharacter：保留 tr (去空白、空的不寫)，只有階段的形態也留著', () => {
+    const out = R.cleanCharacter({ id: 'c0001', name: '瑪娜', forms: [
+        { form: '進化前' },
+        { form: '神化', tr: '  慈愛天使 瑪娜  ', no: '5' },
+        { form: '獸神化', name: '慈愛天使', tr: '   ' },
+        {}
+    ] });
+    assert.deepEqual(out.forms, [
+        { form: '進化前' },
+        { no: 5, form: '神化', tr: '慈愛天使 瑪娜' },
+        { name: '慈愛天使', form: '獸神化' }
+    ]);
+    assert.ok(R.FORMS.indexOf('獸神化前') === R.FORMS.indexOf('進化前') + 1 && R.FORMS.includes('真獸神化前'));
+});
+
+test('tr 不參與名稱比對：namesOf、findCharacter、buildCharacterIndex 都看不到', () => {
+    const r = { characters: [{ id: 'c0001', name: '瑪娜', forms: [{ form: '神化', tr: '譯名瑪娜' }] }] };
+    assert.deepEqual(R.namesOf(r.characters[0]), ['瑪娜']);
+    assert.equal(R.findCharacter(r, '譯名瑪娜'), null);
+    assert.equal(require('../pools.js').lookupCharacter(require('../pools.js').buildCharacterIndex(r), '譯名瑪娜'), null);
+    assert.deepEqual(R.indexRoster(r).problems, []);
+});
+
+test('displayForms / displayName：譯名標記、進化前顯示本名、進化後取最後一個有名稱或譯名的形態', () => {
+    const c = { id: 'c0001', name: '瑪娜', no: 10, forms: [
+        { form: '進化前', no: 10 },
+        { form: '神化', no: 11, tr: '譯神化' },
+        { form: '獸神化', no: 12, name: '官方獸神化', tr: '另一個譯名' },
+        { form: '獸神化・改', no: 13 }
+    ] };
+    assert.deepEqual(R.displayForms(c), [
+        { form: '進化前', no: 10, name: '瑪娜', translated: false },
+        { form: '神化', no: 11, name: '譯神化', translated: true },
+        { form: '獸神化', no: 12, name: '官方獸神化', translated: false },
+        { form: '獸神化・改', no: 13, name: '', translated: false }
+    ]);
+    assert.deepEqual(R.displayName(c, 'base'), { name: '瑪娜', translated: false });
+    assert.deepEqual(R.displayName(c, 'final'), { name: '官方獸神化', translated: false });
+    assert.deepEqual(R.displayName({ name: '瑪娜', forms: [{ form: '神化', tr: '譯神化' }, { form: '獸神化' }] }, 'final'), { name: '譯神化', translated: true });
+    assert.deepEqual(R.displayName({ name: '瑪娜', forms: [{ form: '真獸神化前' }] }, 'final'), { name: '瑪娜', translated: false });
+    assert.deepEqual(R.displayName({ name: '瑪娜' }, 'final'), { name: '瑪娜', translated: false });
+    const staged = { name: '瑪娜', forms: [{ form: '神化', tr: '譯神化' }, { form: '獸神化', name: '分支一' }, { form: '獸神化', name: '分支二' }, { form: '獸神化・改' }] };
+    assert.deepEqual(R.displayName(staged, '神化'), { name: '譯神化', translated: true });
+    assert.deepEqual(R.displayName(staged, '獸神化'), { name: '分支二', translated: false });
+    assert.deepEqual(R.displayName(staged, '獸神化・改'), { name: '瑪娜', translated: false });
+    assert.deepEqual(R.displayName(staged, '真獸神化'), { name: '瑪娜', translated: false });
+    assert.deepEqual(R.displayForms({ name: '瑪娜' }), []);
+});
+
+test('foldEdits 與 applyOp：往返不丟 tr', () => {
+    const base = { characters: [{ id: 'c0001', name: '瑪娜', forms: [{ form: '神化', tr: '譯神化' }] }, { id: 'c0002', name: '尼奧' }] };
+    const pools = { pools: [] };
+    // 儲存時帶 tr
+    let edits = R.applyOp(base, {}, { type: 'save', id: 'c0002', character: { name: '尼奧', forms: [{ form: '獸神化', tr: ' 譯尼奧 ', no: 7 }] } });
+    assert.deepEqual(edits.chars.c0002.forms, [{ no: 7, form: '獸神化', tr: '譯尼奧' }]);
+    const out = R.foldEdits(base, pools, edits);
+    assert.deepEqual(out.data.characters.find((c) => c.id === 'c0002').forms, [{ no: 7, form: '獸神化', tr: '譯尼奧' }]);
+    assert.deepEqual(out.data.characters.find((c) => c.id === 'c0001').forms, [{ form: '神化', tr: '譯神化' }]);
+    // 合併時被併進來的角色的 tr 也留著
+    const merged = R.applyOp(out.data, {}, { type: 'merge', from: 'c0002', into: 'c0001', as: 'alias' });
+    assert.deepEqual(merged.chars.c0001.forms.map((f) => f.tr), ['譯神化', '譯尼奧']);
+    // 寫回後修改檔沒有差異 (pruneEdits 認得 tr 相同)
+    assert.deepEqual(R.pruneEdits(out.data, edits).chars, {});
+    // 輸出的 characters.json 一行一隻也帶 tr
+    assert.ok(R.formatRoster(out.data).includes('"tr":"譯尼奧"'));
+});

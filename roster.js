@@ -9,11 +9,13 @@
 //         "new": true,                                   // 選填：爬蟲新編的編號，管理員還沒確認
 //         "aliases": ["別的寫法"],                       // 選填：同一隻角色的其他寫法 (管理員確認過)
 //         "poolAliases": { "卡池名稱": ["公告上的寫法"] },  // 選填：只在那個卡池才算這隻角色的寫法
-//         "forms": [{ "no": 1234, "name": "慈愛天使 瑪娜", "form": "獸神化" }] }  // 選填：各形態與遊戲的圖鑑編號
+//         "forms": [{ "no": 1234, "name": "慈愛天使 瑪娜", "form": "獸神化", "tr": "..." }] }  // 選填：各形態與遊戲的圖鑑編號，依進化順序排
 //     ],
 //     "distinct": [["c0001", "c0002"]] }                 // 選填：名稱只差一個字、管理員確認是不同角色的兩隻
 //   id：內部編號，編了就不改、不重複使用。pools.json 的 chars 寫的是這個編號。
 //   name：台版官網的寫法 (轉蛋抽到的那個形態)。名稱、別名、各形態的名稱都能找到這隻角色。
+//   forms 每項：no (圖鑑編號)、name (官方名稱)、form (階段)、tr (自己翻譯的形態全名，非台版官方寫法)；都是選填，可以只有階段。
+//     tr 只供顯示與搜尋，絕不參與名稱比對 (不進 namesOf、卡池、抽卡紀錄的比對)。
 //
 // 管理員在角色頁的編輯模式做的修改，先存在 Firestore shared/roster (「修改檔」)：
 //   { chars: { 編號: 整筆角色資料 }, merged: { 被合併的編號: 併進去的編號 },
@@ -35,8 +37,10 @@
     // 類別：由管理員指定。期間限定在卡池裡也套用 (祭典裡的特別造型標「期間限定：激獸神祭」)；其他只在角色不屬於任何卡池時才用
     // 名冊只放這三種 (★6)；常駐等其他角色在 elements.json
     const KINDS = { limited: '限定', period: '期間限定', collab: '合作' };
-    const FORMS = ['進化前', '進化', '神化', '獸神化', '獸神化・改', '真獸神化'];
-    const NOTE = '角色名冊：只放 ★6 的限定、期間限定、合作 (轉蛋) 角色；常駐、★5、合作禮包等其他角色的屬性在 elements.json。id：內部編號，編了就不改、不重複使用 (lastId：用過的最大編號，移出名冊的角色編號也不再使用)，pools.json 的 chars 寫的是這個編號。name：台版官網的寫法。no：轉蛋抽到的這個形態在遊戲裡的圖鑑編號。element：屬性 (火水木光闇)，網頁用來替名稱上色。kind：類別 (limited 限定 / period 期間限定 / collab 合作)。期間限定在卡池裡也套用 (祭典裡的特別造型)，其他只在角色不屬於任何卡池時才用。new：爬蟲新編的編號，管理員還沒確認。aliases：同一隻角色的其他寫法。poolAliases：只在那個卡池才算這隻角色的寫法 { 卡池名稱: [寫法] }。forms：各形態 [{ no: 遊戲的圖鑑編號, name: 名稱, form: 形態 }]。distinct：名稱只差一個字、確認是不同角色的兩隻。平常在角色頁的編輯模式修改 (爬蟲每天寫回這個檔案)；爬蟲讀到卡池裡名冊沒有的名稱時會編新的編號，已經有的資料不會被爬蟲覆蓋。';
+    const FORMS = ['進化前', '獸神化前', '真獸神化前', '進化', '神化', '獸神化', '獸神化・改', '真獸神化'];
+    // 這些階段沒有填名稱時，顯示名稱就是角色本名
+    const BASE_FORMS = ['進化前', '獸神化前', '真獸神化前'];
+    const NOTE = '角色名冊：只放 ★6 的限定、期間限定、合作 (轉蛋) 角色；常駐、★5、合作禮包等其他角色的屬性在 elements.json。id：內部編號，編了就不改、不重複使用 (lastId：用過的最大編號，移出名冊的角色編號也不再使用)，pools.json 的 chars 寫的是這個編號。name：台版官網的寫法。no：轉蛋抽到的這個形態在遊戲裡的圖鑑編號。element：屬性 (火水木光闇)，網頁用來替名稱上色。kind：類別 (limited 限定 / period 期間限定 / collab 合作)。期間限定在卡池裡也套用 (祭典裡的特別造型)，其他只在角色不屬於任何卡池時才用。new：爬蟲新編的編號，管理員還沒確認。aliases：同一隻角色的其他寫法。poolAliases：只在那個卡池才算這隻角色的寫法 { 卡池名稱: [寫法] }。forms：各形態 [{ no: 遊戲的圖鑑編號, name: 名稱, form: 形態, tr: 自己翻譯的形態全名 (非官方寫法，只供顯示與搜尋，不參與名稱比對) }]，依進化順序排。distinct：名稱只差一個字、確認是不同角色的兩隻。平常在角色頁的編輯模式修改 (爬蟲每天寫回這個檔案)；爬蟲讀到卡池裡名冊沒有的名稱時會編新的編號，已經有的資料不會被爬蟲覆蓋。';
 
     const listOf = (data) => (data && Array.isArray(data.characters) ? data.characters : []);
     const clean = (s) => (typeof s === 'string' ? s.trim() : '');
@@ -47,6 +51,30 @@
     function namesOf(c) {
         return [c.name, ...(Array.isArray(c.aliases) ? c.aliases : []),
             ...(Array.isArray(c.forms) ? c.forms.map((f) => f && f.name) : [])].map(clean).filter(Boolean);
+    }
+
+    // 顯示用的形態列表 (只供顯示，不參與名稱比對) → [{ form, no, name, translated }]
+    //   name：官方名稱優先，沒有就用 tr (translated: true)；「進化前」類階段都沒有時顯示角色本名；其他沒有就是空字串
+    function displayForms(c) {
+        return (c && Array.isArray(c.forms) ? c.forms : []).filter((f) => f && typeof f === 'object').map((f) => {
+            const official = clean(f.name);
+            const tr = clean(f.tr);
+            const form = clean(f.form);
+            const name = official || tr || (BASE_FORMS.includes(form) ? clean(c.name) : '');
+            return { form, no: f.no || null, name, translated: !official && !!tr };
+        });
+    }
+
+    // 角色要顯示的名稱 → { name, translated }。mode 'base'：本名；'final'：最後一個有名稱或譯名的形態；
+    //   其他是階段 (「獸神化」等)：那個階段的名稱，同階段有好幾個時取最後一個。角色沒有那個形態就用本名
+    function displayName(c, mode) {
+        const base = { name: clean(c && c.name), translated: false };
+        if (!mode || mode === 'base') return base;
+        const forms = (c && Array.isArray(c.forms) ? c.forms : []).filter((f) => f && (clean(f.name) || clean(f.tr))
+            && (mode === 'final' || clean(f.form) === mode));
+        const last = forms[forms.length - 1];
+        if (!last) return base;
+        return clean(last.name) ? { name: clean(last.name), translated: false } : { name: clean(last.tr), translated: true };
     }
 
     // 錯誤訊息裡的角色：編號，名稱和衝突的名稱不同時再附上名稱 (「c0390」、「c0282「無敵的…」」)
@@ -347,8 +375,9 @@
             // 形態的名稱和角色名稱相同時 (進化前) 可以留著，不算重複
             if (formName) form.name = formName;
             if (clean(f && f.form)) form.form = clean(f.form);
+            if (clean(f && f.tr)) form.tr = clean(f.tr);   // 譯名只供顯示與搜尋，不進名稱比對
             return form;
-        }).filter((f) => f.name || f.no);
+        }).filter((f) => f.name || f.no || f.tr || f.form);
         if (forms.length) out.forms = forms;
         return out;
     }
@@ -619,7 +648,7 @@
     const hasDexNumbers = (c) => !!c.no || (Array.isArray(c.forms) && c.forms.some((f) => f && f.no));
 
     const api = {
-        ID_RE, KINDS, FORMS, NOTE, namesOf, indexRoster, findCharacter, nextId, addCharacter,
+        ID_RE, KINDS, FORMS, NOTE, namesOf, displayForms, displayName, indexRoster, findCharacter, nextId, addCharacter,
         poolsToNames, poolsToIds, rosterOverrides, rosterElements, applyElements, moveRosterElements, formatRoster,
         readEdits, mergeTarget, cleanCharacter, applyEdits, applyOp, foldEdits, pruneEdits, rosterIssues, hasDexNumbers,
         applyPoolEdits, nameClash, outsideRows

@@ -214,3 +214,21 @@ test('當前卡池分組依類型、常設順序和最新日期排序，合作�
     assert.deepEqual(sortCatalog(entries, 'pool', pools), groups.flatMap((g) => g.entries));
     assert.deepEqual(groupByPool(filterByQuery(entries, 'w'), pools), [{ name: '水系', entries: [entries[10]] }]);
 });
+
+test('搜尋：圖鑑編號比對開頭、可帶 No. 前綴，額外搜尋字串 (形態名稱、譯名) 也找得到', () => {
+    const list = [
+        { name: '瑪娜', searchTexts: ['慈愛天使 瑪娜', '譯：Mana'], dexNos: [1234, 5678] },
+        { name: '尼奧', dexNos: [12] },
+        { name: 'No7777' }
+    ];
+    const names = (q) => filterByQuery(list, q).map((e) => e.name);
+    assert.deepEqual(names('12'), ['瑪娜', '尼奧']);
+    assert.deepEqual(names('No.12'), ['瑪娜', '尼奧']);
+    assert.deepEqual(names('no 5678'), ['瑪娜']);
+    assert.deepEqual(names('234'), []);          // 只比對開頭
+    assert.deepEqual(names('No.7777'), []);      // 有 No. 前綴只看編號，不看名稱
+    assert.deepEqual(names('7777'), ['No7777']);   // 純數字沒帶前綴時仍照舊比對名稱
+    assert.deepEqual(names('慈愛天使瑪娜'), ['瑪娜']);
+    assert.deepEqual(names('mana'), ['瑪娜']);
+    assert.deepEqual(names(''), ['瑪娜', '尼奧', 'No7777']);
+});

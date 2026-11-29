@@ -235,10 +235,16 @@
     }
 
     // 名稱搜尋 (不分大小寫、忽略空白)
+    //   項目可帶 searchTexts (額外搜尋字串：形態名稱、譯名、別名) 和 dexNos (圖鑑編號)，只用來搜尋顯示用
+    //   純數字查詢 (可帶 No. 前綴) 對圖鑑編號比對開頭；沒帶前綴的數字也照舊比對名稱
     function filterByQuery(list, query) {
         const q = String(query || '').replace(/\s+/g, '').toLowerCase();
         if (!q) return list;
-        return list.filter((e) => e.name.toLowerCase().includes(q));
+        const dex = /^(no\.?)?(\d+)$/.exec(q);
+        const byDex = (e) => !!dex && (Array.isArray(e.dexNos) ? e.dexNos : []).some((n) => n && String(n).startsWith(dex[2]));
+        const byText = (e) => [e.name, ...(Array.isArray(e.searchTexts) ? e.searchTexts : [])]
+            .some((t) => typeof t === 'string' && t.replace(/\s+/g, '').toLowerCase().includes(q));
+        return list.filter((e) => (dex && dex[1] ? byDex(e) : byDex(e) || byText(e)));
     }
 
     // 「疑似相同」：字數相同、只差一個中文字，例如「羌廆」和「羌瘣」。

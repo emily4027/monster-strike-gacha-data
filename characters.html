@@ -56,7 +56,7 @@
             <div class="filter-grid">
                 <div>
                     <label for="search-input" class="form-label">搜尋角色</label>
-                    <input type="search" id="search-input" class="form-control" placeholder="輸入角色名稱" autocomplete="off">
+                    <input type="search" id="search-input" class="form-control" placeholder="名稱、形態或編號" autocomplete="off">
                 </div>
                 <div class="edit-only">
                     <label for="issue-filter" class="form-label">狀況</label>
@@ -86,6 +86,18 @@
                         <option value="name">名稱</option>
                         <option value="debut">第一次推出</option>
                         <option value="pool">當前卡池</option>
+                    </select>
+                </div>
+                <div class="normal-only">
+                    <label for="name-mode-select" class="form-label">名稱顯示</label>
+                    <select id="name-mode-select" class="form-select">
+                        <option value="base">進化前</option>
+                        <option value="進化">進化</option>
+                        <option value="神化">神化</option>
+                        <option value="獸神化">獸神化</option>
+                        <option value="獸神化・改">獸神化・改</option>
+                        <option value="真獸神化">真獸神化</option>
+                        <option value="final">最終形態</option>
                     </select>
                 </div>
                 <div class="normal-only">
