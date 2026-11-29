@@ -608,14 +608,14 @@
     }
 
     // characters.json 套上修改檔 → 網頁用的名冊
-    //   回傳 { data, names: { 編號: 名稱 } (含被合併的編號，給 pools.js 的 readPools 用) }
+    //   回傳 { data, names: { 編號: 名稱 } (含被合併的編號，給 pools.js 的 readPools 用), conflicts: 還沒套用的衝突 }
     //   還沒有編號的新角色：id 是空字串、pending: true
     function applyEdits(data, rawEdits) {
         const edits = readEdits(rawEdits);
         return applyResolved(data, edits, resolveEdits(data, edits));
     }
 
-    function applyResolved(data, edits, { characters, merged }) {
+    function applyResolved(data, edits, { characters, merged, conflicts = [] }) {
         const { byKey } = indexRoster({ characters });
         edits.adds.forEach((c) => {
             if (byKey.has(poolKey(c.name))) return;   // 已經寫回名冊了
@@ -624,7 +624,7 @@
         const distinct = [...new Set([...((data && data.distinct) || []).map(([a, b]) => pairKey(a, b)), ...edits.distinct])];
         const names = Object.fromEntries(characters.filter((c) => c.id).map((c) => [c.id, c.name]));
         Object.keys(merged).forEach((id) => { const to = mergeTarget(merged, id); if (names[to]) names[id] = names[to]; });
-        return { data: { ...data, characters, distinct: distinct.map((k) => k.split('|')) }, names };
+        return { data: { ...data, characters, distinct: distinct.map((k) => k.split('|')) }, names, conflicts };
     }
 
     // 舊格式的衝突沒有可找回的舊值。用 null 記錄未知的底稿欄位，避免再次儲存後把缺值當成已確認的刪除。
@@ -952,18 +952,36 @@
         return shown;
     }
 
+    const FIELD_NAMES = { name: '名稱', no: '圖鑑編號', element: '屬性', kind: '類別', debut: '第一次推出', aliases: '別名', poolAliases: '卡池別名', forms: '形態', form: '階段', tr: '譯名' };
+    // 衝突 (mergeCharacter、resolveEdits 的 conflicts) 給管理員看的說明
+    function conflictText({ field, current, wanted, reason }) {
+        if (field === 'merged') return '合併還沒生效（和名冊衝突），請再按一次「合併過去」';
+        if (field === 'character') return `修改還沒套用：${reason}`;
+        const show = (key, v) => {
+            if (v === undefined || v === null || v === '') return '（沒有）';
+            if (key === 'kind') return KINDS[v] || v;
+            if (Array.isArray(v)) return v.map((x) => (typeof x === 'string' ? x : x.name || x.tr || x.form || x.no)).join('、') || '（沒有）';
+            return typeof v === 'object' ? v.name || v.tr || v.form || v.no || '（沒有）' : v;
+        };
+        const part = /^forms\[(.*)\](?:\.(\w+))?$/.exec(field);
+        const key = part ? part[2] || 'forms' : field;
+        const label = part ? `形態「${part[1]}」${part[2] ? `的${FIELD_NAMES[part[2]] || part[2]}` : ''}` : FIELD_NAMES[field] || field;
+        return `${label}和名冊不同，還沒套用（名冊：${show(key, current)}；你的：${show(key, wanted)}）`;
+    }
+
     // 每隻角色的狀況，依嚴重程度排序。回傳 [{ character, issues: [{ type, text }] }]，有狀況的在前
     //   options.inPool(name)：這個名稱在不在任何卡池裡
     //   options.similarOf：Map<名稱, [只差一個字的其他名稱]> (catalog.js 的 findSimilarNames)
+    //   options.conflicts：applyEdits 的 conflicts
     //   options.recordNames：抽卡紀錄裡的角色名稱 (名冊沒有的會另外列出來，character.id 是空字串、missing: true)
-    const ISSUE_ORDER = ['new', 'missing', 'nopool', 'noelement', 'similar'];
+    const ISSUE_ORDER = ['conflict', 'new', 'missing', 'nopool', 'noelement', 'similar'];
     function rosterIssues(data, options = {}) {
         const { byKey } = indexRoster(data);
         const distinct = new Set(((data && data.distinct) || []).map(([a, b]) => pairKey(a, b)));
         const inPool = options.inPool || (() => false);
         const similarOf = options.similarOf || new Map();
         const rows = listOf(data).map((c) => {
-            const issues = [];
+            const issues = (options.conflicts || []).filter((x) => c.id && x.id === c.id).map((x) => ({ type: 'conflict', text: conflictText(x) }));
             if (c.new) issues.push({ type: 'new', text: '爬蟲新增，請確認不是既有角色的另一種寫法' });
             if (c.pending) issues.push({ type: 'pending', text: '已加進名冊，等爬蟲下次執行時編號' });
             if ((c.kind === 'limited' || c.kind === 'period') && !namesOf(c).some((n) => inPool(n))) {
@@ -995,7 +1013,7 @@
         ID_RE, KINDS, FORMS, NOTE, namesOf, displayForms, displayName, indexRoster, findCharacter, nextId, addCharacter,
         poolsToNames, poolsToIds, rosterOverrides, rosterElements, applyElements, moveRosterElements, formatRoster,
         readEdits, mergeTarget, cleanCharacter, applyEdits, applyOp, foldEdits, pruneEdits, rosterIssues, hasDexNumbers,
-        applyPoolEdits, nameClash, outsideRows
+        applyPoolEdits, nameClash, outsideRows, conflictText
     };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     else root.Roster = api;

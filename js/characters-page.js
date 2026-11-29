@@ -567,6 +567,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const rows = Roster.rosterIssues(data, {
             inPool: (n) => inPoolKeys.has(poolKey(n)),
             similarOf: rosterSimilar,
+            conflicts: roster.conflicts,
             recordNames: buildCatalog(records, { rename: fixedName }).map((e) => e.name).filter((n) => !isOutsideRoster(n))
         });
         const isIssue = (r) => r.issues.some((i) => i.type !== 'pending');

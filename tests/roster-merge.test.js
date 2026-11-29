@@ -336,6 +336,17 @@ test('改名時別名衝突：舊名稱補進名冊別名，名冊新增的別�
     assert.deepEqual(R.foldEdits(out.data, { pools: [] }, left).data, out.data);
 });
 
+test('衝突在編輯模式的狀況清單排最前面，說明欄位和兩邊的值', () => {
+    const now = { characters: [{ id: 'c0001', name: '甲', element: '火' }, { id: 'c0002', name: '乙', element: '水' }] };
+    const edits = { chars: { c0002: { id: 'c0002', name: '乙', element: '木', base: { id: 'c0002', name: '乙', element: '光' } } } };
+    const { data, conflicts } = R.applyEdits(now, edits);
+    const rows = R.rosterIssues(data, { conflicts });
+    assert.equal(rows[0].character.id, 'c0002');
+    assert.deepEqual(rows[0].issues, [{ type: 'conflict', text: '屬性和名冊不同，還沒套用（名冊：水；你的：木）' }]);
+    assert.equal(R.conflictText({ field: 'forms[乙進化].name', current: '糸師 凜', wanted: '系師凜' }), '形態「乙進化」的名稱和名冊不同，還沒套用（名冊：糸師 凜；你的：系師凜）');
+    assert.equal(R.conflictText({ field: 'forms[神化]', current: { form: '神化' } }), '形態「神化」和名冊不同，還沒套用（名冊：神化；你的：（沒有））');
+});
+
 test('合併被擋住時不能再改被合併的角色，免得合併生效後那些修改不見', () => {
     const base = { characters: [{ id: 'c0001', name: '甲' }, { id: 'c0002', name: '乙' }] };
     const edits = R.applyOp(base, null, { type: 'merge', from: 'c0002', into: 'c0001', as: 'alias' });
