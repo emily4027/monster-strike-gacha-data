@@ -337,6 +337,7 @@
     //   lookupCharacter(index, name) → { id, name, element, kind, forms } 或 null
     //     - 先拿掉同名編號與註記 (「洛基-2」「洛基(同族)」→「洛基」)，再套名稱修正 (舊名 → 新名)，最後用名稱、別名、各形態的名稱比對
     //       (比對規則同 poolKey：忽略空白、間隔號、全形半形、大小寫)
+    //     - forms 是名冊的形態資料，只能讀不可改
     //     - element、kind 沒有時是空字串；名冊只放 ★6 的限定、期間限定、合作角色，常駐等其他角色 (elements.json) 一律回傳 null，
     //       呼叫端照常顯示名稱、不連結。角色之後補進名冊，重新讀取時就自動連上
     //   已知限制：同名不同版本 (本家的「紫苑」和史萊姆合作的「紫苑」) 只用名稱分不出來，名冊裡有哪一隻就回傳哪一隻；
@@ -384,10 +385,13 @@
     const trimText = (s) => (typeof s === 'string' ? s.trim() : '');
     const formsOf = (c) => (c && Array.isArray(c.forms) ? c.forms : []).filter((f) => f && typeof f === 'object');
 
-    // get：讀設定的函式 (key → 字串或 null)
+    // get：讀設定的函式 (key → 字串或 null)；丟例外 (無痕模式等) 當作沒有設定
     function readNameMode(get) {
-        let mode = get(NAME_MODE_KEY);
-        if (mode === null || mode === undefined) mode = get(NAME_MODE_OLD_KEY);
+        let mode = null;
+        try {
+            mode = get(NAME_MODE_KEY);
+            if (mode === null || mode === undefined) mode = get(NAME_MODE_OLD_KEY);
+        } catch (e) { /* 用 base */ }
         return NAME_MODES.some((m) => m.value === mode) ? mode : 'base';
     }
 

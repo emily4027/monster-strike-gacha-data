@@ -1,8 +1,8 @@
 # gacha-data 元件 Session 交接檔
 
-> 下一任只靠本檔＋`../monster-strike-toolbox/PROGRESS.md` 接手。最後更新：2026-11-29（1.10.0）。負責：`local_67931a6a-1a4c-46ba-8db0-4578990035c6`；前任 `local_1f33596c-5ada-47bf-8da1-e950efdaa629`。
+> 下一任只靠本檔＋`../monster-strike-toolbox/PROGRESS.md` 接手。最後更新：2026-11-29（1.10.1）。負責：`local_67931a6a-1a4c-46ba-8db0-4578990035c6`；前任 `local_1f33596c-5ada-47bf-8da1-e950efdaa629`。
 
-## 現況（1.10.0，156 測試全過，tag v1.10.0）
+## 現況（1.10.1，157 測試全過，tag v1.10.1）
 沒有做到一半的工作。各版細節看 `CHANGELOG.md`、`docs/notes/gacha-data/`。
 - 1.0.0 上線；1.0.1 爬蟲 push 前 rebase、卡池孤兒編號自動處理。
 - 1.1.0 新系列轉蛋只收限定角色（有 α／期間限定段落／名冊標過的）。
@@ -16,7 +16,7 @@
 - 1.8.1 「第一次推出」合作改用活動月份（33 隻）、編輯表單顯示自動結果（見 `docs/notes/gacha-data/2026-11-29-第一次推出改用活動月份.md`）。
 - 1.8.2 深色模式屬性名稱換亮色（見 `docs/notes/gacha-data/2026-11-29-深色模式屬性顏色.md`）。
 - 1.9.0 角色頁「名稱顯示」與形態、名冊補 264 隻形態（見 `docs/notes/gacha-data/2026-11-29-角色形態與名稱顯示.md`）。
-- 1.10.0 `pools.js` 共用名稱顯示、設定鍵 `ms.shared.nameMode`（見 `docs/notes/gacha-data/2026-11-29-共用名稱顯示.md`）。
+- 1.10.0／1.10.1 `pools.js` 共用名稱顯示、設定鍵 `ms.shared.nameMode`（見 `docs/notes/gacha-data/2026-11-29-共用名稱顯示.md`）。
 
 ## 使用者已決定
 - 深色模式的火、水、木、闇名稱換亮色，光不動（2026-11-29，1.8.2 已做）。

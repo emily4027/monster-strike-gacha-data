@@ -4,6 +4,16 @@
 格式參考 [Keep a Changelog](https://keepachangelog.com/zh-TW/1.1.0/)。
 版本號依 [語意化版本](https://semver.org/lang/zh-TW/)；每次發版打 tag `v<版本>`。
 
+## [1.10.1] - 2026-11-29
+
+### 修正 (Fixed)
+- `readNameMode` 讀設定時丟例外（無痕模式等）改用預設，不中斷。
+
+### 已知限制 (1.10.0 起)
+- 同名不同版本的角色（例：紫苑）可能顯示成另一隻的形態名。
+
+回滾：退回 1.10.0（`git revert`）。
+
 ## [1.10.0] - 2026-11-29
 
 ### 新增 (Added)

@@ -297,6 +297,27 @@ test('名稱顯示：換成形態名、保留同名編號與註記；base、不�
     assert.deepEqual(P.displayCharacterName(null, '惠比壽', 'final'), { name: '惠比壽', translated: false });
 });
 
+test('名稱顯示：roster.js 轉呼叫 pools.js；實際名冊的結果和搬移前的規則相同', () => {
+    const P = require('../pools.js');
+    const R = require('../roster.js');
+    assert.equal(R.displayForms, P.displayForms);
+    assert.equal(R.displayName, P.displayName);
+    // 搬移前 (1.9.0) roster.js 的寫法
+    const clean = (s) => (typeof s === 'string' ? s.trim() : '');
+    const oldName = (c, mode) => {
+        const base = { name: clean(c && c.name), translated: false };
+        if (!mode || mode === 'base') return base;
+        const forms = (c && Array.isArray(c.forms) ? c.forms : []).filter((f) => f && (clean(f.name) || clean(f.tr))
+            && (mode === 'final' || clean(f.form) === mode));
+        const last = forms[forms.length - 1];
+        if (!last) return base;
+        return clean(last.name) ? { name: clean(last.name), translated: false } : { name: clean(last.tr), translated: true };
+    };
+    const roster = JSON.parse(require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'characters.json'), 'utf8'));
+    roster.characters.forEach((c) => P.NAME_MODES.forEach((m) =>
+        assert.deepEqual(R.displayName(c, m.value), oldName(c, m.value), `${c.id} ${m.value}`)));
+});
+
 test('名稱顯示設定：新鍵優先 (含 base)，沒有才看舊鍵，不認得就 base；選單和 NAME_MODES 一致', () => {
     const P = require('../pools.js');
     const read = (o) => P.readNameMode((k) => (k in o ? o[k] : null));
@@ -307,6 +328,7 @@ test('名稱顯示設定：新鍵優先 (含 base)，沒有才看舊鍵，不認
     assert.equal(read({ [OLD]: 'final', 'ms.shared.nameMode': 'base' }), 'base');
     assert.equal(read({ [OLD]: 'final', 'ms.shared.nameMode': '亂寫' }), 'base');
     assert.equal(read({ 'ms.shared.nameMode': '獸神化・改' }), '獸神化・改');
+    assert.equal(P.readNameMode(() => { throw new Error('SecurityError'); }), 'base');
     const html = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'characters.html'), 'utf8');
     const select = html.match(/<select id="name-mode-select"[\s\S]*?<\/select>/)[0];
     assert.deepEqual([...select.matchAll(/<option value="([^"]*)">([^<]*)</g)].map((m) => ({ value: m[1], label: m[2] })), P.NAME_MODES);
