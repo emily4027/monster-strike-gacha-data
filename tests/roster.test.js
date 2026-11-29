@@ -123,9 +123,9 @@ const BASE = () => ({ characters: [
 test('修改檔：存檔、新增、合併、確認不同角色；套用後網頁看到的名冊', () => {
     const base = BASE();
     let e = R.applyOp(base, null, { type: 'save', id: 'c0003', character: { name: ' 雷姆 ', element: '水', aliases: ['蕾姆', '雷姆', '蕾姆'], forms: [{ no: '1234', name: '鬼族的女僕 雷姆', form: '獸神化' }, { name: '', no: '' }] } });
-    assert.deepEqual(e.chars.c0003, { id: 'c0003', name: '雷姆', element: '水', aliases: ['蕾姆'], forms: [{ no: 1234, name: '鬼族的女僕 雷姆', form: '獸神化' }] });
+    assert.deepEqual(e.chars.c0003, { id: 'c0003', name: '雷姆', element: '水', aliases: ['蕾姆'], forms: [{ no: 1234, name: '鬼族的女僕 雷姆', form: '獸神化' }], base: base.characters[2] });
     e = R.applyOp(base, e, { type: 'merge', from: 'c0002', into: 'c0001', as: 'form' });
-    assert.deepEqual(e.chars.c0001, { id: 'c0001', name: '洛基', element: '闇', forms: [{ name: '終結九界者 洛基' }] });
+    assert.deepEqual(e.chars.c0001, { id: 'c0001', name: '洛基', element: '闇', forms: [{ name: '終結九界者 洛基' }], base: base.characters[0] });
     assert.deepEqual(e.merged, { c0002: 'c0001' });
     e = R.applyOp(base, e, { type: 'add', character: { name: '一休', element: '光', kind: 'collab' } });
     e = R.applyOp(base, e, { type: 'distinct', a: 'c0004', b: 'c0003' });
@@ -226,7 +226,7 @@ test('有狀況的角色：依嚴重程度排前面，並說明是什麼狀況',
 test('角色本身 (轉蛋抽到的形態) 的圖鑑編號', () => {
     const base = BASE();
     const e = R.applyOp(base, null, { type: 'save', id: 'c0005', character: { name: '伏姬α', no: '7794', kind: 'period', forms: [{ name: '甘美的狼仙女 伏姬α', form: '獸神化', no: 7795 }] } });
-    assert.deepEqual(e.chars.c0005, { id: 'c0005', name: '伏姬α', no: 7794, kind: 'period', forms: [{ no: 7795, name: '甘美的狼仙女 伏姬α', form: '獸神化' }] });
+    assert.deepEqual(e.chars.c0005, { id: 'c0005', name: '伏姬α', no: 7794, kind: 'period', forms: [{ no: 7795, name: '甘美的狼仙女 伏姬α', form: '獸神化' }], base: base.characters[4] });
     assert.equal(R.hasDexNumbers({ name: 'x', no: 1 }), true);
     assert.equal(R.hasDexNumbers({ name: 'x' }), false);
     assert.throws(() => R.applyOp(base, null, { type: 'save', id: 'c0005', character: { name: '伏姬α', no: '0' } }), /圖鑑編號/);

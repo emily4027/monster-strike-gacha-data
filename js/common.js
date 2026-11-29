@@ -142,8 +142,8 @@
 
     // 管理員在編輯模式修改名冊：transaction 裡讀最新的修改檔，套用這一個修改後寫回
     // (不會蓋掉其他管理員剛存的修改)。回傳新的名冊 (和 loadRoster 相同的格式)
-    async function saveRosterOp(op) {
-        const { base } = await loadRoster();
+    async function saveRosterOp(op, openedBase) {
+        const base = openedBase || (await loadRoster()).base;
         const ref = docRef(...ROSTER_EDITS_DOC);
         let saved = null;
         await fns().runTransaction(root.db, async (tx) => {
@@ -151,8 +151,10 @@
             saved = root.Roster.applyOp(base, snap.exists() ? snap.data() : null, op);
             tx.set(ref, { ...saved, updatedAt: fns().serverTimestamp() });
         });
-        const result = { base, edits: saved, ...root.Roster.applyEdits(base, saved) };
-        rosterPromise = Promise.resolve(result);
+        const cached = rosterPromise;
+        const viewBase = (cached && await cached.catch(() => null))?.base || base;
+        const result = { base: viewBase, edits: saved, ...root.Roster.applyEdits(viewBase, saved) };
+        if (rosterPromise === cached) rosterPromise = Promise.resolve(result);
         return result;
     }
 

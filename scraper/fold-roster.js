@@ -24,6 +24,12 @@ const ELEMENTS_FILE = path.join(__dirname, '..', 'elements.json');
 const readText = (file) => fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
+function conflictWarning({ id, name, field, current, wanted, reason }) {
+    const show = (value) => value === undefined ? '（未填）' : JSON.stringify(value);
+    const message = `${id}「${name}」${field}：${reason}；名冊值 ${show(current)}，使用者值 ${show(wanted)}`;
+    return `::warning::${message.replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A')}`;
+}
+
 async function main() {
     const dryRun = process.argv.includes('--dry-run');
     const skipAdds = process.argv.includes('--skip-adds');
@@ -71,6 +77,7 @@ async function main() {
     const newRoster = R.formatRoster(moved.data);
     const newPools = formatPoolsJson(out.pools);
     console.log(`名冊：寫回 ${out.changed} 項修改${out.skipped ? `，${out.skipped} 隻新角色等卡池 PR 處理完再編號` : ''}`);
+    out.conflicts.forEach((conflict) => console.log(conflictWarning(conflict)));
     // 卡池裡名冊沒有的編號：已自動處理，用 ::warning:: 標在 Actions 的執行結果，請管理員確認
     for (const o of out.orphans) {
         const where = `「${o.pool}」${o.month || ''}`;
@@ -83,7 +90,11 @@ async function main() {
     if (newElements !== elementsText) fs.writeFileSync(ELEMENTS_FILE, newElements);
 }
 
-main().catch((e) => {
-    console.error(e);
-    process.exit(1);
-});
+module.exports = { conflictWarning };
+
+if (require.main === module) {
+    main().catch((e) => {
+        console.error(e);
+        process.exit(1);
+    });
+}

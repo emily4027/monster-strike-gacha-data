@@ -212,6 +212,7 @@ node apply-pools.js pool-items.json pool-report.md   # 會改 pools.json，看�
 
 - 修改存在 Firestore `shared/roster`（修改檔），網頁讀 `characters.json` 後套上修改檔，所以**存檔後這個網站立刻生效**。
 - 爬蟲每天執行時把修改檔寫回 `characters.json` 和 `pools.json`（`scraper/fold-roster.js`，直接 commit）。抽卡統計的角色按鈕讀的是 `pools.json`，所以改名最慢隔天才會跟上。
+- 修改檔每筆角色記存檔當下的底稿（`base`），寫回時和名冊現值三方合併：只有一邊改的用那邊；兩邊改成不同值就維持名冊、管理員的值留在修改檔，並在 Actions 印警告，再到編輯模式改那個欄位存檔就解決。
 - **改名稱時舊名稱自動留成別名**（卡池和名冊還認得舊寫法）。抽卡紀錄裡的舊名稱不會跟著改；要改請到「管理員：名稱修正」加一筆。
 - 「加進名冊」的新角色要等爬蟲寫回時才有編號；有開著的卡池 PR 時會等 PR 處理完再編（免得和 PR 裡的新角色撞號）。
 - 本機預覽：網址加 `?previewAdmin`（只在 `localhost` 有效，存檔會被 Firestore 規則擋下）。

@@ -522,9 +522,9 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     // 存一個修改；成功後卡池的名稱和屬性顏色也跟著更新
-    async function saveRosterOp(op, keepOpen, errorBox) {
+    async function saveRosterOp(op, keepOpen, errorBox, openedBase) {
         try {
-            setRoster(await S.saveRosterOp(op));
+            setRoster(await S.saveRosterOp(op, openedBase));
             openName = keepOpen || '';
             pools = await S.loadPools();
             limitedOf = buildLimitedLookup(pools);
@@ -650,6 +650,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     function renderRosterForm(row) {
         const c = row.character;
+        const openedBase = roster.base;
         const form = el('form', 'roster-form');
         const error = el('div', 'roster-error');
 
@@ -712,6 +713,8 @@ document.addEventListener('DOMContentLoaded', () => {
             poolAliases: c.poolAliases,
             forms: [...formsWrap.children].map((r) => r.read())
         });
+        // 記住實際顯示的欄位，交易重試或快取更新時仍以開表單時的內容判斷有沒有改動。
+        const shown = read();
         const actions = el('div', 'roster-actions');
         const saveText = c.missing ? '加進名冊' : row.issues.some((i) => i.type === 'new') ? '確認是新角色並儲存' : '儲存';
         const save = el('button', 'btn btn-sm btn-accent', saveText);
@@ -729,10 +732,10 @@ document.addEventListener('DOMContentLoaded', () => {
                 return;
             }
             const clash = Roster.nameClash(roster.data, c.id, character);
-            if (clash) { error.replaceChildren(renderClash(c, clash, error)); return; }
-            const op = c.id ? { type: 'save', id: c.id, character } : { type: 'add', character, original: c.name };
+            if (clash) { error.replaceChildren(renderClash(c, clash, error, openedBase)); return; }
+            const op = c.id ? { type: 'save', id: c.id, character, shown } : { type: 'add', character, original: c.name };
             const renamed = c.id && poolKey(character.name) !== poolKey(c.name);
-            saveRosterOp(op, character.name.trim(), error).then((ok) => {
+            saveRosterOp(op, character.name.trim(), error, openedBase).then((ok) => {
                 if (ok && renamed) alert(`已存檔。舊名稱「${c.name}」自動留成別名，卡池和名冊還認得它。
 
 抽卡紀錄裡寫「${c.name}」的不會跟著改；要改成新名稱，請到上方「管理員：名稱修正」加一筆。`);
@@ -775,7 +778,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const into = Roster.findCharacter(roster.data, target.value);
             if (!into || !into.id) { error.textContent = '名冊裡找不到這個名稱（還沒編號的新角色不能當合併的對象）'; return; }
             if (!confirm(`把「${c.name}」併成「${into.name}」的${as.value === 'form' ? '形態' : '別名'}？\n\n合併後「${c.name}」不再是獨立的角色，卡池裡用到它的地方都會換成「${into.name}」。合併不能直接復原。`)) return;
-            saveRosterOp({ type: 'merge', from: c.id || undefined, fromName: c.name, into: into.id, as: as.value }, into.name, error);
+            saveRosterOp({ type: 'merge', from: c.id || undefined, fromName: c.name, into: into.id, as: as.value }, into.name, error, openedBase);
         });
         mergeRow.append(target, as, action);
         const mergeBox = labeled('這隻其實是另一隻角色', mergeRow, '合併後不能直接復原');
@@ -792,7 +795,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     // 儲存時撞名：名稱已經是別隻角色的名稱 → 說是哪一隻，是同一隻的話直接在這裡合併
-    function renderClash(c, clash, error) {
+    function renderClash(c, clash, error, openedBase) {
         const other = clash.other;
         const box = el('div', 'roster-clash');
         const label = (x) => x.id ? `${x.id}「${x.name}」` : `「${x.name}」`;
@@ -805,7 +808,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (!confirm(`把${label(from)}併成${label(into)}的${what}？
 
 合併後${label(from)}不再是獨立的角色，卡池裡用到它的地方都會換成「${into.name}」。合併不能直接復原。`)) return;
-            saveRosterOp({ type: 'merge', from: from.id || undefined, fromName: from.name, into: into.id, as: as.value }, into.name, error);
+            saveRosterOp({ type: 'merge', from: from.id || undefined, fromName: from.name, into: into.id, as: as.value }, into.name, error, openedBase);
         };
         row.append(as, smallButton(`這隻併進 ${other.id}`, 'btn-outline-danger', () => merge(c, other)));
         if (c.id) row.appendChild(smallButton(`${other.id} 併進這隻`, 'btn-outline-danger', () => merge(other, c)));
