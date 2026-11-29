@@ -30,7 +30,7 @@
 (function (root) {
     'use strict';
 
-    const { poolKey } = (typeof module !== 'undefined' && module.exports) ? require('./pools.js') : root.CharacterPools;
+    const { poolKey, displayForms, displayName } = (typeof module !== 'undefined' && module.exports) ? require('./pools.js') : root.CharacterPools;
 
     const ID_RE = /^c\d{4,}$/;
     const ELEMENT_RE = /^[火水木光闇]$/;
@@ -38,8 +38,6 @@
     // 名冊只放這三種 (★6)；常駐等其他角色在 elements.json
     const KINDS = { limited: '限定', period: '期間限定', collab: '合作' };
     const FORMS = ['進化前', '獸神化前', '真獸神化前', '進化', '神化', '獸神化', '獸神化・改', '真獸神化'];
-    // 這些階段沒有填名稱時，顯示名稱就是角色本名
-    const BASE_FORMS = ['進化前', '獸神化前', '真獸神化前'];
     const NOTE = '角色名冊：只放 ★6 的限定、期間限定、合作 (轉蛋) 角色；常駐、★5、合作禮包等其他角色的屬性在 elements.json。id：內部編號，編了就不改、不重複使用 (lastId：用過的最大編號，移出名冊的角色編號也不再使用)，pools.json 的 chars 寫的是這個編號。name：台版官網的寫法。no：轉蛋抽到的這個形態在遊戲裡的圖鑑編號。element：屬性 (火水木光闇)，網頁用來替名稱上色。kind：類別 (limited 限定 / period 期間限定 / collab 合作)。期間限定在卡池裡也套用 (祭典裡的特別造型)，其他只在角色不屬於任何卡池時才用。new：爬蟲新編的編號，管理員還沒確認。aliases：同一隻角色的其他寫法。poolAliases：只在那個卡池才算這隻角色的寫法 { 卡池名稱: [寫法] }。forms：各形態 [{ no: 遊戲的圖鑑編號, name: 名稱, form: 形態, tr: 自己翻譯的形態全名 (非官方寫法，只供顯示與搜尋，不參與名稱比對) }]，依進化順序排。distinct：名稱只差一個字、確認是不同角色的兩隻。平常在角色頁的編輯模式修改 (爬蟲每天寫回這個檔案)；爬蟲讀到卡池裡名冊沒有的名稱時會編新的編號，已經有的資料不會被爬蟲覆蓋。';
 
     const listOf = (data) => (data && Array.isArray(data.characters) ? data.characters : []);
@@ -53,29 +51,7 @@
             ...(Array.isArray(c.forms) ? c.forms.map((f) => f && f.name) : [])].map(clean).filter(Boolean);
     }
 
-    // 顯示用的形態列表 (只供顯示，不參與名稱比對) → [{ form, no, name, translated }]
-    //   name：官方名稱優先，沒有就用 tr (translated: true)；「進化前」類階段都沒有時顯示角色本名；其他沒有就是空字串
-    function displayForms(c) {
-        return (c && Array.isArray(c.forms) ? c.forms : []).filter((f) => f && typeof f === 'object').map((f) => {
-            const official = clean(f.name);
-            const tr = clean(f.tr);
-            const form = clean(f.form);
-            const name = official || tr || (BASE_FORMS.includes(form) ? clean(c.name) : '');
-            return { form, no: f.no || null, name, translated: !official && !!tr };
-        });
-    }
-
-    // 角色要顯示的名稱 → { name, translated }。mode 'base'：本名；'final'：最後一個有名稱或譯名的形態；
-    //   其他是階段 (「獸神化」等)：那個階段的名稱，同階段有好幾個時取最後一個。角色沒有那個形態就用本名
-    function displayName(c, mode) {
-        const base = { name: clean(c && c.name), translated: false };
-        if (!mode || mode === 'base') return base;
-        const forms = (c && Array.isArray(c.forms) ? c.forms : []).filter((f) => f && (clean(f.name) || clean(f.tr))
-            && (mode === 'final' || clean(f.form) === mode));
-        const last = forms[forms.length - 1];
-        if (!last) return base;
-        return clean(last.name) ? { name: clean(last.name), translated: false } : { name: clean(last.tr), translated: true };
-    }
+    // displayForms、displayName (顯示用的形態與名稱) 在 pools.js，各工具共用
 
     // 錯誤訊息裡的角色：編號，名稱和衝突的名稱不同時再附上名稱 (「c0390」、「c0282「無敵的…」」)
     const charLabel = (c, n) => `${c.pending || !c.id ? '新角色' : c.id}${poolKey(c.name) === poolKey(n) ? '' : `「${c.name}」`}`;

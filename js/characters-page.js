@@ -33,7 +33,7 @@ document.addEventListener('DOMContentLoaded', () => {
     // =====================================================
     const SEARCH_DEBOUNCE_MS = 200;
     const TAG_LABELS = { honke: '本家', collab: '合作', free: '免費' };
-    const NAME_MODE_KEY = 'characters_name_mode_v1';   // 一般模式的名稱顯示：base 進化前 / 階段 (「獸神化」等) / final 最終形態
+    const NAME_MODE_KEY = window.CharacterPools.NAME_MODE_KEY;   // 一般模式的名稱顯示 (各工具共用)：base 進化前 / 階段 (「獸神化」等) / final 最終形態
 
 
     // =====================================================
@@ -882,9 +882,8 @@ document.addEventListener('DOMContentLoaded', () => {
     // 6. 啟動
     // =====================================================
     bindFilters();
-    els.nameMode.value = S.storage.get(NAME_MODE_KEY) || 'base';
-    if (!els.nameMode.value) els.nameMode.value = 'base';   // 存的值不在選單裡
-    nameMode = els.nameMode.value;
+    nameMode = window.CharacterPools.readNameMode(S.storage.get);
+    els.nameMode.value = nameMode;
     // 從行事曆的卡池點角色過來：?q=角色名稱
     const query = new URLSearchParams(location.search).get('q');
     if (query) els.search.value = query;

@@ -260,10 +260,10 @@ test('角色查詢：名稱、別名、形態查得到；名冊以外的查不�
         null
     ] };
     const index = P.buildCharacterIndex(roster);
-    const want = (id, name, element, kind) => ({ id, name, element, kind });
+    const want = (id, name, element, kind, forms = []) => ({ id, name, element, kind, forms });
     assert.deepEqual(P.lookupCharacter(index, '約翰・皮耶爾・波魯那雷夫'), want('c0001', '約翰・皮耶爾・波魯那雷夫', '光', 'collab'));
     assert.deepEqual(P.lookupCharacter(index, ' 皮耶爾 波魯那雷夫 '), want('c0001', '約翰・皮耶爾・波魯那雷夫', '光', 'collab'));
-    assert.deepEqual(P.lookupCharacter(index, '福運之神 惠比壽'), want('c0002', '惠比壽', '', ''));
+    assert.deepEqual(P.lookupCharacter(index, '福運之神 惠比壽'), want('c0002', '惠比壽', '', '', [{ name: '福運之神 惠比壽', form: '獸神化' }]));
     // 同名編號與註記拿掉再查
     assert.equal(P.lookupCharacter(index, '惠比壽-2').id, 'c0002');
     assert.equal(P.lookupCharacter(index, '惠比壽(同族)').id, 'c0002');
@@ -278,6 +278,38 @@ test('角色查詢：名稱、別名、形態查得到；名冊以外的查不�
     assert.equal(P.lookupCharacter(fixed, '惠比受').id, 'c0002');
     // 同名不同版本 (本家「紫苑」和合作「紫苑」)：名冊只有合作那隻，兩種都回傳它 (已知限制)
     assert.equal(P.lookupCharacter(index, '紫苑').id, 'c0003');
+});
+
+test('名稱顯示：換成形態名、保留同名編號與註記；base、不認得、查不到、沒有那個形態都原樣回傳', () => {
+    const P = require('../pools.js');
+    const index = P.buildCharacterIndex({ characters: [
+        { id: 'c0001', name: '惠比壽', aliases: ['阿福'], forms: [{ form: '神化', tr: '譯神化' }, { name: '福運之神 惠比壽', form: '獸神化' }] },
+        { id: 'c0002', name: '沒形態' }
+    ] }, { fixes: P.readNameFixes({ renames: [{ from: '惠比受', to: '惠比壽' }] }) });
+    const show = (name, mode) => P.displayCharacterName(index, name, mode);
+    assert.deepEqual(show('惠比壽', 'final'), { name: '福運之神 惠比壽', translated: false });
+    assert.deepEqual(show('惠比壽-2(同族)', '獸神化'), { name: '福運之神 惠比壽-2(同族)', translated: false });
+    assert.deepEqual(show('阿福-2', '神化'), { name: '譯神化-2', translated: true });
+    assert.deepEqual(show('惠比受', 'final'), { name: '福運之神 惠比壽', translated: false });
+    // 原樣回傳 (連空白、別名、打錯的寫法都不動)
+    [['阿福', 'base'], ['阿福', undefined], ['阿福', '亂寫'], ['阿福', '真獸神化'], [' 一休 ', 'final'], ['沒形態(擊種)', 'final'], ['', 'final']]
+        .forEach(([n, m]) => assert.deepEqual(show(n, m), { name: n, translated: false }, `${n} ${m}`));
+    assert.deepEqual(P.displayCharacterName(null, '惠比壽', 'final'), { name: '惠比壽', translated: false });
+});
+
+test('名稱顯示設定：新鍵優先 (含 base)，沒有才看舊鍵，不認得就 base；選單和 NAME_MODES 一致', () => {
+    const P = require('../pools.js');
+    const read = (o) => P.readNameMode((k) => (k in o ? o[k] : null));
+    const OLD = 'characters_name_mode_v1';
+    assert.equal(P.NAME_MODE_KEY, 'ms.shared.nameMode');
+    assert.equal(read({}), 'base');
+    assert.equal(read({ [OLD]: 'final' }), 'final');
+    assert.equal(read({ [OLD]: 'final', 'ms.shared.nameMode': 'base' }), 'base');
+    assert.equal(read({ [OLD]: 'final', 'ms.shared.nameMode': '亂寫' }), 'base');
+    assert.equal(read({ 'ms.shared.nameMode': '獸神化・改' }), '獸神化・改');
+    const html = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'characters.html'), 'utf8');
+    const select = html.match(/<select id="name-mode-select"[\s\S]*?<\/select>/)[0];
+    assert.deepEqual([...select.matchAll(/<option value="([^"]*)">([^<]*)</g)].map((m) => ({ value: m[1], label: m[2] })), P.NAME_MODES);
 });
 
 test('角色查詢：實際的 characters.json 每個名稱都查得回自己', () => {

@@ -4,6 +4,17 @@
 格式參考 [Keep a Changelog](https://keepachangelog.com/zh-TW/1.1.0/)。
 版本號依 [語意化版本](https://semver.org/lang/zh-TW/)；每次發版打 tag `v<版本>`。
 
+## [1.10.0] - 2026-11-29
+
+### 新增 (Added)
+- `pools.js` 共用名稱顯示：`displayCharacterName`、`NAME_MODES`、`NAME_MODE_KEY`、`readNameMode`，給抽卡統計、果實分配使用；`lookupCharacter` 的結果多帶 `forms`。
+
+### 變更 (Changed)
+- `displayForms`、`displayName` 從 `roster.js` 搬到 `pools.js`（`roster.js` 照樣提供）。
+- 「名稱顯示」的設定改存各工具共用的 `ms.shared.nameMode`；原本選的會沿用。
+
+回滾：退回 1.9.0（`git revert`）。之後選的設定會讀不到，退回以前存的選擇。
+
 ## [1.9.0] - 2026-11-29
 
 ### 新增 (Added)

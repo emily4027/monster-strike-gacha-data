@@ -334,7 +334,7 @@
     // =====================================================
     // 共用的角色查詢：各工具用名稱找名冊 (characters.json) 裡的角色，之後可以用 id 跨工具連結同一隻角色
     //   buildCharacterIndex(roster, { fixes })：roster 是 characters.json 的內容；fixes 是 readNameFixes 的結果 (選填)
-    //   lookupCharacter(index, name) → { id, name, element, kind } 或 null
+    //   lookupCharacter(index, name) → { id, name, element, kind, forms } 或 null
     //     - 先拿掉同名編號與註記 (「洛基-2」「洛基(同族)」→「洛基」)，再套名稱修正 (舊名 → 新名)，最後用名稱、別名、各形態的名稱比對
     //       (比對規則同 poolKey：忽略空白、間隔號、全形半形、大小寫)
     //     - element、kind 沒有時是空字串；名冊只放 ★6 的限定、期間限定、合作角色，常駐等其他角色 (elements.json) 一律回傳 null，
@@ -347,7 +347,7 @@
         const list = roster && Array.isArray(roster.characters) ? roster.characters : [];
         list.forEach((c) => {
             if (!c || !c.id || !c.name) return;
-            const entry = { id: c.id, name: c.name, element: c.element || '', kind: c.kind || '' };
+            const entry = { id: c.id, name: c.name, element: c.element || '', kind: c.kind || '', forms: formsOf(c) };
             const names = [c.name, ...(Array.isArray(c.aliases) ? c.aliases : []),
                 ...(Array.isArray(c.forms) ? c.forms.map((f) => f && f.name) : [])];
             names.forEach((n) => {
@@ -367,12 +367,70 @@
         return find(fixed) || (fixed !== base ? find(base) : null);
     }
 
+    // =====================================================
+    // 角色名稱顯示：只換畫面文字，不可回填輸入框、紀錄、存檔、匯出、比對或搜尋鍵
+    //   設定存 localStorage 'ms.shared.nameMode' (純字串，各工具共用)，選 base 也要寫入；
+    //   讀不到才看舊鍵 characters_name_mode_v1 (只讀不刪)，都沒有或不認得就是 base
+    // =====================================================
+    const NAME_MODE_KEY = 'ms.shared.nameMode';
+    const NAME_MODE_OLD_KEY = 'characters_name_mode_v1';
+    const NAME_MODES = [
+        { value: 'base', label: '進化前' }, { value: '進化', label: '進化' }, { value: '神化', label: '神化' },
+        { value: '獸神化', label: '獸神化' }, { value: '獸神化・改', label: '獸神化・改' },
+        { value: '真獸神化', label: '真獸神化' }, { value: 'final', label: '最終形態' }
+    ];
+    // 這些階段沒有填名稱時，顯示名稱就是角色本名
+    const BASE_FORMS = ['進化前', '獸神化前', '真獸神化前'];
+    const trimText = (s) => (typeof s === 'string' ? s.trim() : '');
+    const formsOf = (c) => (c && Array.isArray(c.forms) ? c.forms : []).filter((f) => f && typeof f === 'object');
+
+    // get：讀設定的函式 (key → 字串或 null)
+    function readNameMode(get) {
+        let mode = get(NAME_MODE_KEY);
+        if (mode === null || mode === undefined) mode = get(NAME_MODE_OLD_KEY);
+        return NAME_MODES.some((m) => m.value === mode) ? mode : 'base';
+    }
+
+    // 顯示用的形態列表 (只供顯示，不參與名稱比對) → [{ form, no, name, translated }]
+    //   name：官方名稱優先，沒有就用 tr (translated: true)；「進化前」類階段都沒有時顯示角色本名；其他沒有就是空字串
+    function displayForms(c) {
+        return formsOf(c).map((f) => {
+            const official = trimText(f.name);
+            const tr = trimText(f.tr);
+            const form = trimText(f.form);
+            const name = official || tr || (BASE_FORMS.includes(form) ? trimText(c.name) : '');
+            return { form, no: f.no || null, name, translated: !official && !!tr };
+        });
+    }
+
+    // 指定形態的名稱 → { name, translated } 或 null (沒有那個形態)。mode 'final'：最後一個有名稱或譯名的形態；
+    //   其他是階段 (「獸神化」等)：那個階段的名稱，同階段有好幾個時取最後一個
+    function formName(c, mode) {
+        if (!NAME_MODES.some((m) => m.value === mode) || mode === 'base') return null;
+        const forms = formsOf(c).filter((f) => (trimText(f.name) || trimText(f.tr))
+            && (mode === 'final' || trimText(f.form) === mode));
+        const last = forms[forms.length - 1];
+        if (!last) return null;
+        return trimText(last.name) ? { name: trimText(last.name), translated: false } : { name: trimText(last.tr), translated: true };
+    }
+
+    // 角色要顯示的名稱 → { name, translated }；'base' 或角色沒有那個形態就用本名
+    const displayName = (c, mode) => formName(c, mode) || { name: trimText(c && c.name), translated: false };
+
+    // 各工具把存的名稱換成要顯示的名稱 → { name, translated }，保留同名編號與註記：「惠比壽-2(同族)」→「福運之神 惠比壽-2(同族)」
+    //   mode 是 base 或不認得、名冊查不到、沒有那個形態：原樣回傳輸入的名稱
+    function displayCharacterName(index, name, mode) {
+        const shown = formName(lookupCharacter(index, name), mode);
+        return shown ? { name: shown.name + splitCharacterName(name).suffix, translated: shown.translated } : { name, translated: false };
+    }
+
     const api = {
         poolKey, readPools, eventMonth, matchingPools, poolsForEvent, buildLimitedLookup, buildDebutLookup, isPeriodPool,
         isSpecialLimitedPool, poolSourceDate,
         readNameFixes, resolveName, isDistinct, applyNameFix,
         CHARACTER_NOTE_TAGS, splitCharacterName, baseCharacterName, fixCharacterName,
-        buildCharacterIndex, lookupCharacter
+        buildCharacterIndex, lookupCharacter,
+        NAME_MODES, NAME_MODE_KEY, readNameMode, displayForms, displayName, displayCharacterName
     };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     else root.CharacterPools = api;
