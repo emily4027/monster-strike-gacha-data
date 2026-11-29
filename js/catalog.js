@@ -46,7 +46,7 @@
 
             const bare = p.match(/^[*xX×](\d+)$/);   // 單獨的「*2」：上一隻角色 ×2
             if (bare) {
-                if (last) counts.set(last, counts.get(last) + Math.min(parseInt(bare[1], 10), 99) - 1);
+                if (last) counts.set(last, counts.get(last) + parseInt(bare[1], 10) - 1);
                 return;
             }
 
@@ -59,7 +59,6 @@
                 count = parseInt(lead[1], 10);
                 name = lead[2].trim();
             }
-            count = Math.min(count, 99);
             if (!name || count <= 0) return;
             counts.set(name, (counts.get(name) || 0) + count);
             last = name;

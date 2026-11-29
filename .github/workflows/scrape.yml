@@ -29,10 +29,12 @@ on:
         type: boolean
         default: false
 
+# 權限依各 job 的用途給；沒寫的 job 只能讀
+#   contents: write       commit scraper/log.md、scraper/seen.json、characters.json、pools.json；推 pools-update 分支
+#   pull-requests: write  開卡池 PR
+#   issues: write         卡池只有需要手動處理的事時開 issue
 permissions:
-  contents: write        # commit scraper/log.md、scraper/seen.json、characters.json、pools.json；推 pools-update 分支
-  pull-requests: write   # 開卡池 PR
-  issues: write          # 卡池只有需要手動處理的事時開 issue
+  contents: read
 
 concurrency:
   group: scrape
@@ -42,6 +44,10 @@ jobs:
   scrape:
     if: ${{ !inputs.backfill && !inputs.fill_events }}
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -147,8 +153,22 @@ jobs:
   backfill:
     if: ${{ inputs.backfill }}
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
     timeout-minutes: 60
     steps:
+      # 輸入只用環境變數傳 (不直接展開進 shell 指令)，並確認是真的日期
+      - name: 檢查起始日
+        env:
+          SINCE: ${{ inputs.since }}
+        run: |
+          if ! [[ "$SINCE" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || [ "$(date -d "$SINCE" +%F 2>/dev/null)" != "$SINCE" ]; then
+            echo "::error::起始日要是 YYYY-MM-DD"
+            exit 1
+          fi
+
       - uses: actions/checkout@v4
 
       - uses: actions/setup-node@v4
@@ -164,12 +184,15 @@ jobs:
           restore-keys: news-pages-
 
       - name: 讀取歷史公告
-        run: node scraper/backfill.js "$RUNNER_TEMP/pool-items.json" --since "${{ inputs.since }}" --cache .cache/news
+        env:
+          SINCE: ${{ inputs.since }}
+        run: node scraper/backfill.js "$RUNNER_TEMP/pool-items.json" --since "$SINCE" --cache .cache/news
 
       - name: 卡池 PR
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash scraper/pool-pr.sh "$RUNNER_TEMP/pool-items.json" "卡池回補：${{ inputs.since }} 起的歷史公告" replace
+          SINCE: ${{ inputs.since }}
+        run: bash scraper/pool-pr.sh "$RUNNER_TEMP/pool-items.json" "卡池回補：${SINCE} 起的歷史公告" replace
 
   fill-events:
     if: ${{ inputs.fill_events && !inputs.backfill }}

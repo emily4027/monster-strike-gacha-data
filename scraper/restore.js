@@ -46,6 +46,18 @@ function compare(currentText, backup, toTimestamp) {
     return { same: currentText === backupText, writable: S.format(S.decode(backup, toTimestamp)) === backupText };
 }
 
+// transaction 裡確認文件還是剛才讀到 (也備份起來) 的那一份才寫入；中間有人改過就中止，免得蓋掉沒備份到的修改
+//   snap：剛才讀到的文件；data：要寫入的內容，null = 刪掉文件
+async function writeIfUnchanged(db, ref, snap, data) {
+    const version = (s) => (s.exists ? s.updateTime.valueOf() : '');
+    await db.runTransaction(async (tx) => {
+        const latest = await tx.get(ref);
+        if (version(latest) !== version(snap)) throw new Error('雲端的內容剛剛被改過，沒有還原。請重跑一次');
+        if (data === null) tx.delete(ref);
+        else tx.set(ref, data);
+    });
+}
+
 async function main() {
     const args = parseArgs(process.argv.slice(2));
     const backup = JSON.parse(readBackup(args));
@@ -53,7 +65,8 @@ async function main() {
     const { initializeApp, cert } = require('firebase-admin/app');
     const { getFirestore, Timestamp } = require('firebase-admin/firestore');
     initializeApp({ credential: cert(JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT)) });
-    const ref = getFirestore().collection('shared').doc(args.name);
+    const db = getFirestore();
+    const ref = db.collection('shared').doc(args.name);
 
     const snap = await ref.get();
     const currentText = S.format(snap.exists ? snap.data() : null);
@@ -72,12 +85,11 @@ async function main() {
     console.log(`雲端現在的內容先存到 ${path.relative(process.cwd(), saved)}`);
 
     const data = S.decode(backup, (date) => Timestamp.fromDate(date));
-    if (data === null) await ref.delete();
-    else await ref.set(data);
+    await writeIfUnchanged(db, ref, snap, data);
     console.log(`已還原 shared/${args.name}`);
 }
 
-module.exports = { parseArgs, compare };
+module.exports = { parseArgs, compare, writeIfUnchanged };
 
 if (require.main === module) {
     main().catch((error) => {

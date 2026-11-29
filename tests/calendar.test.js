@@ -171,3 +171,24 @@ test('有參與的活動：免費都算，其他要有抽數；進行中和未�
     assert.deepEqual(names('羽入'), ['今天開始', '免費', '本家有抽', '未來', '進行中'].sort());
     assert.deepEqual(names('all'), ['今天開始', '免費', '本家有抽', '本家沒抽', '未來', '進行中'].sort());
 });
+
+test('管理員編輯活動：有表單底稿時只套用改過的欄位，同一欄位兩邊都改就擋下', () => {
+    const base = { event: 'E', date: '2026-11-01', endDate: '2026-11-09', tag: 'honke' };
+    const form = (over) => ({ event: 'E', date: '2026-11-01', endDate: '2026-11-09', tag: 'honke', source: '', ...over });
+    // 別人先把結束日改成 12 日，這個表單只改標籤
+    const latest = [{ ...base, endDate: '2026-11-12', aliases: ['舊'], extra: 1 }];
+    assert.deepEqual(C.applyEventEdit(latest, 'E', form({ tag: 'free' }), base)[0], { ...latest[0], tag: 'free' });
+    // 兩邊改成一樣：不算衝突
+    assert.deepEqual(C.applyEventEdit(latest, 'E', form({ endDate: '2026-11-12' }), base)[0], latest[0]);
+    assert.throws(() => C.applyEventEdit(latest, 'E', form({ endDate: '2026-11-20' }), base), /「結束日」剛被別人改成「2026-11-12」/);
+    assert.throws(() => C.applyEventEdit([{ ...base, endDate: undefined }], 'E', form({ endDate: '2026-11-20' }), base), /（空白）/);
+    assert.throws(() => C.applyEventEdit([{ ...base, event: 'E2' }], 'E', form({ tag: 'free' }), base), /找不到這場活動/);
+    // 清掉沒有被別人動過的欄位；合起來不合理 (開始日晚於別人改的結束日) 擋下
+    assert.equal('tag' in C.applyEventEdit(latest, 'E', form({ tag: '' }), base)[0], false);
+    assert.throws(() => C.applyEventEdit(latest, 'E', form({ date: '2026-11-13' }), base), /結束日不能早於開始日/);
+    // 沒改的欄位就算格式不合 (舊資料) 也不擋、不動
+    const odd = [{ ...base, source: 'https://example.com/a', endDate: '2026-10-01' }];
+    const oddBase = C.normalizeEvents(odd)[0];
+    const out = C.applyEventEdit(odd, 'E', form({ endDate: '', source: odd[0].source, tag: 'free' }), oddBase)[0];
+    assert.deepEqual(out, { ...odd[0], tag: 'free' });
+});

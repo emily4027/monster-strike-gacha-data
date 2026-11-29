@@ -443,8 +443,8 @@ document.addEventListener('DOMContentLoaded', () => {
             error.hidden = true;
             save.disabled = true;
             try {
-                C.applyEventEdit(rawEvents, e.event, edit);   // 先在本機檢查一次，錯誤可以馬上顯示
-                rawEvents = await S.saveEventEdit(e.event, edit);
+                C.applyEventEdit(rawEvents, e.event, edit, e);   // 先在本機檢查一次，錯誤可以馬上顯示
+                rawEvents = await S.saveEventEdit(e.event, edit, e);
                 events = C.normalizeEvents(rawEvents);
                 const updated = events.find((x) => x.event === edit.event.replace(/[ \t]{2,}/g, ' ').trim()) || e;
                 editing = false;

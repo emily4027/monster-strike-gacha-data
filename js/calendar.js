@@ -94,30 +94,42 @@
     //   edit：{ event, date, endDate, tag, source }，endDate / tag / source 空字串 = 清掉
     // 其他活動和這場活動沒編輯到的欄位 (aliases 等) 原樣保留。改名時舊名稱記進 aliases，
     // 大家紀錄裡的舊名稱才會自動對應到新名稱 (和抽卡統計的做法相同)。
+    //   base：開表單時的內容 (選填，欄位同 edit)。有給時只套用表單真的改過的欄位，其他欄位維持清單最新的；
+    //         同一個欄位兩邊都改成不同的值時丟出錯誤，不寫入
     // 不合理的修改會丟出錯誤，訊息可以直接顯示給使用者
     const OFFICIAL_NEWS_RE = /^https:\/\/www\.monster-strike\.com\.tw\/\S*$/;
-    function applyEventEdit(rawEvents, originalName, edit) {
+    const EDIT_FIELDS = { date: '開始日', endDate: '結束日', tag: '標籤', source: '公告網址' };
+    function applyEventEdit(rawEvents, originalName, edit, base) {
         const list = Array.isArray(rawEvents) ? rawEvents : [];
         const from = normalizeName(originalName);
         const index = list.findIndex((e) => e && normalizeName(e.event) === from);
         if (index === -1) throw new Error('清單裡找不到這場活動，可能剛被改名或刪除了。請重新整理頁面再試一次');
         const name = normalizeName(edit.event);
-        const date = String(edit.date || '');
-        const endDate = String(edit.endDate || '');
-        const tag = String(edit.tag || '');
-        const source = String(edit.source || '').trim();
+        const text = (v) => String(v || '').trim();
+        // 清單最新的內容，整理成表單看到的樣子 (日期不正確的結束日、不認得的標籤等當作空白)
+        const latest = normalizeEvents([list[index]])[0] || list[index];
+        const values = {};
+        const changed = {};
+        Object.keys(EDIT_FIELDS).forEach((key) => {
+            const mine = text(edit[key]);
+            const now = text(latest[key]);
+            changed[key] = !base || mine !== text(base[key]);
+            if (base && changed[key] && now !== text(base[key]) && now !== mine) {
+                throw new Error(`「${EDIT_FIELDS[key]}」剛被別人改成「${now || '（空白）'}」，這次沒有存。請重新整理頁面確認後再改`);
+            }
+            values[key] = changed[key] ? mine : now;
+        });
+        const { date, endDate, tag, source } = values;
         if (!name) throw new Error('活動名稱不能是空白');
         if (!isValidDate(date)) throw new Error('開始日的格式不正確');
         if (endDate && (!isValidDate(endDate) || endDate < date)) throw new Error('結束日不能早於開始日');
         if (tag && !TAGS.includes(tag)) throw new Error('標籤不正確');
-        if (source && !OFFICIAL_NEWS_RE.test(source)) throw new Error('公告網址要是官網的網址（https://www.monster-strike.com.tw/ 開頭）');
+        if (changed.source && source && !OFFICIAL_NEWS_RE.test(source)) throw new Error('公告網址要是官網的網址（https://www.monster-strike.com.tw/ 開頭）');
         if (list.some((e, i) => i !== index && e && normalizeName(e.event) === name)) throw new Error(`已經有另一場活動叫「${name}」`);
 
-        const next = { ...list[index], event: name, date };
+        const next = { ...list[index], event: name };
         const set = (key, value) => { if (value) next[key] = value; else delete next[key]; };
-        set('endDate', endDate);
-        set('tag', tag);
-        set('source', source);
+        Object.keys(EDIT_FIELDS).forEach((key) => { if (changed[key]) set(key, values[key]); });
         const aliases = new Set((Array.isArray(next.aliases) ? next.aliases : []).filter((x) => typeof x === 'string').map(normalizeName));
         if (name !== from) aliases.add(from);
         aliases.delete(name);

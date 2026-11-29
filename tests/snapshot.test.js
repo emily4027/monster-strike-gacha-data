@@ -78,3 +78,22 @@ test('還原的參數：--ref、--file 後面一定要有值', () => {
     assert.throws(() => parseArgs(['events', '--ref']), /後面要接 commit/);
     assert.throws(() => parseArgs(['events', '--file', '--yes']), /後面要接檔案路徑/);
 });
+
+test('還原：讀取之後文件被改過、刪掉或新增就中止，不寫入', async () => {
+    const { writeIfUnchanged } = require('../scraper/restore.js');
+    const snapOf = (time) => ({ exists: !!time, updateTime: time && { valueOf: () => time } });
+    const run = async (before, now, data) => {
+        const ops = [];
+        const tx = { get: async () => snapOf(now), set: (r, d) => ops.push(['set', d]), delete: () => ops.push(['delete']) };
+        await writeIfUnchanged({ runTransaction: (fn) => fn(tx) }, 'ref', snapOf(before), data).catch((e) => ops.push(['error', e.message]));
+        return ops;
+    };
+    assert.deepEqual(await run('t1', 't1', { a: 1 }), [['set', { a: 1 }]]);
+    assert.deepEqual(await run('t1', 't1', null), [['delete']]);
+    assert.deepEqual(await run('', '', { a: 1 }), [['set', { a: 1 }]]);
+    for (const [before, now] of [['t1', 't2'], ['t1', ''], ['', 't1']]) {
+        const ops = await run(before, now, { a: 1 });
+        assert.equal(ops.length, 1);
+        assert.match(ops[0][1], /剛剛被改過/);
+    }
+});

@@ -252,16 +252,16 @@
     }
 
     // 管理員在行事曆編輯一場活動：transaction 裡讀最新的 shared/events，在最新的清單上套用這一場的修改後寫回
-    // (爬蟲或其他管理員剛好也改了清單時，別場活動的修改不會被蓋掉；這場活動被改名或刪除時會丟出錯誤)。
+    // (爬蟲或其他管理員剛好也改了清單時，別場活動的修改不會被蓋掉；這場活動被改名、刪除，或同一個欄位被別人改了時會丟出錯誤)。base：開表單時的內容。
     // 回傳存好的清單。只有這個函式會寫入活動清單
-    async function saveEventEdit(originalName, edit) {
+    async function saveEventEdit(originalName, edit, base) {
         const ref = docRef(...EVENTS_DOC);
         let saved = null;
         await fns().runTransaction(root.db, async (tx) => {
             const snap = await tx.get(ref);
             const list = snap.exists() ? snap.data().events : null;
             if (!Array.isArray(list) || list.length === 0) throw new Error('雲端的活動清單是空的，先不寫入');
-            saved = root.CalendarCore.applyEventEdit(list, originalName, edit);
+            saved = root.CalendarCore.applyEventEdit(list, originalName, edit, base);
             tx.set(ref, { events: saved, updatedAt: fns().serverTimestamp() });
         });
         return saved;

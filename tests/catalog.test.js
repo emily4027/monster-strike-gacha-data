@@ -232,3 +232,9 @@ test('搜尋：圖鑑編號比對開頭、可帶 No. 前綴，額外搜尋字串
     assert.deepEqual(names('mana'), ['瑪娜']);
     assert.deepEqual(names(''), ['瑪娜', '尼奧', 'No7777']);
 });
+
+test('抽卡紀錄的數量不截斷 (和抽卡統計一致)', () => {
+    const total = (notes) => Object.fromEntries(buildCatalog([{ date: '2026-11-30', event: 'E', account: 'A', pulls: 1, notes }]).map((e) => [e.name, e.total]));
+    assert.deepEqual(total('甲角色*100、乙角色*2 *150'), { 甲角色: 100, 乙角色: 151 });
+    assert.deepEqual(total('甲角色*99999999'), { 甲角色: 99999999 });
+});

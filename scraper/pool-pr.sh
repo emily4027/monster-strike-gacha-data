@@ -5,7 +5,7 @@
 #   append (每天的爬蟲，預設)：已經有開著的卡池 PR 時接在那個分支後面，PR 說明加上這次的內容
 #   replace (歷史回補)：已經有開著的卡池 PR 時，從最新的 main 重做整個分支，PR 標題和說明換成這次的內容
 #   沒有開著的 PR：從 main 重新建立分支 (被關掉的 PR 裡的變動不會跑回來)
-#   pools.json 沒變動、但有需要手動處理的事：開一個 issue
+#   三份檔 (pools.json、characters.json、elements.json) 都沒變動、但有需要手動處理的事：開一個 issue
 # 需要環境變數 GH_TOKEN，以及 repo 設定「Allow GitHub Actions to create and approve pull requests」
 set -euo pipefail
 
@@ -49,7 +49,7 @@ if [ ! -s "$REPORT" ]; then
   exit 0
 fi
 
-if git diff --quiet -- pools.json && [ -z "$(git status --porcelain -- characters.json)" ]; then
+if [ -z "$(git status --porcelain -- pools.json characters.json elements.json)" ]; then
   {
     echo "爬蟲讀到的公告裡，有些卡池沒辦法自動更新，請確認後手動處理（可以把這個 issue 的內容貼給 Claude）。"
     echo
