@@ -4,6 +4,13 @@
 格式參考 [Keep a Changelog](https://keepachangelog.com/zh-TW/1.1.0/)。
 版本號依 [語意化版本](https://semver.org/lang/zh-TW/)；每次發版打 tag `v<版本>`。
 
+## [1.11.2] - 2026-11-29
+
+### 修正 (Fixed)
+- 名冊補最後 27 隻沒有形態的角色（只動 `forms`）。
+
+回滾：退回 1.11.1（`git revert`）。
+
 ## [1.11.1] - 2026-11-29
 
 ### 修正 (Fixed)
