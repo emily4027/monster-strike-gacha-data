@@ -1,8 +1,8 @@
 # gacha-data 元件 Session 交接檔
 
-> 下一任只靠本檔＋`../monster-strike-toolbox/PROGRESS.md` 接手。最後更新：2026-11-29（1.10.2）。負責：`local_67931a6a-1a4c-46ba-8db0-4578990035c6`；前任 `local_1f33596c-5ada-47bf-8da1-e950efdaa629`。
+> 下一任只靠本檔＋`../monster-strike-toolbox/PROGRESS.md` 接手。最後更新：2026-11-29（1.11.0）。負責：`local_67931a6a-1a4c-46ba-8db0-4578990035c6`；前任 `local_1f33596c-5ada-47bf-8da1-e950efdaa629`。
 
-## 現況（1.10.2，157 測試全過，tag v1.10.2）
+## 現況（1.11.0，157 測試全過，tag v1.11.0）
 沒有做到一半的工作。各版細節看 `CHANGELOG.md`、`docs/notes/gacha-data/`。
 - 1.0.0 上線；1.0.1 爬蟲 push 前 rebase、卡池孤兒編號自動處理。
 - 1.1.0 新系列轉蛋只收限定角色（有 α／期間限定段落／名冊標過的）。
@@ -49,7 +49,7 @@
 - 【後續】名稱顯示接到 gacha 1.12.0 → fruit-assign 1.14.0：共用部分 1.10.0 已做、主對話已核准（toolbox `docs/INTERFACES.md`）；兩個工具由各自的元件 Session 做，主對話給提示詞；選單位置先給使用者看截圖。
 - 【之後再補】沒有形態的角色（多半是合作）。B 站維基 2026-11-29 仍回 HTTP 567，不繞過；解封後用圖鑑頁篩選：類型「扭蛋」，蛋池「限定」與「期間限定」分開選，聯動用右下角「只看联动」（網址 https://wiki.biligame.com/gwdz/弹珠全图鉴 ）。維基編號是日服的，不寫入。
 - 補資料的腳本在 repo 外 `E:/Computer Science/Github/Monster-Strike/wiki-forms/`：`tool/off.txt`（公告名稱）、`tr.txt`／`tr2.txt`（譯名）、`merge_all.py`（合併並核對公告原文）、`newslist.js`／`newsget*.js`（下載公告，1.2 秒一篇）、`news/`（1296 篇）。再跑要用補資料前的 `characters.json` 當輸入。
-- 背德手槍、Two for all 造型已修（1.10.2，見 `docs/notes/gacha-data/2026-11-29-背德手槍與Two-for-all造型修正.md`）。維基 2026-11-29 19:20 已能開。使用者決定現在把沒有形態的 214 隻（202 隻合作）全部補完，進行中。
+- 背德手槍、Two for all 造型已修（1.10.2，見 `docs/notes/gacha-data/2026-11-29-背德手槍與Two-for-all造型修正.md`）。維基 2026-11-29 19:20 已能開。使用者決定把沒有形態的 214 隻全部補完：1.11.0 已補 186 隻，剩 28 隻（維基 19:50 抓 320 頁後又 567，不繞過；解封後用 `tool/crawl2.py` 續抓，改小量）。未決：c0134 紫苑屬性（名冊火、維基闇）。
 - 進度板「待決事項」的 gacha-data 待辦由主對話維護，這裡列的未驗證較完整。
 - 2026-11-29 17:58 爬蟲仍未跑；22:13 核對排在 `local_67931a6a`。
 - 看爬蟲：`gh run list --workflow scrape.yml -L 5`（2026-11-28 12:48 UTC 那次成功；到台灣 11/29 16:54 當天的排程還沒開始；中午 12:00 的排程（最近兩次實際 20:48、21:36 才開始）還沒跑，1.6.0 之後的爬蟲改動還沒在正式排程跑過，跑完要把結果告訴使用者）；卡池 PR：`gh pr list --head pools-update`。
