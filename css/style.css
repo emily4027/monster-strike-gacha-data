@@ -380,6 +380,8 @@ body.edit-mode .normal-only { display: none; }
 .roster-clash-actions select { width: auto; }
 .roster-pool-list { list-style: none; padding: 0; margin: 0 0 6px; display: grid; gap: 4px; }
 .roster-pool-list li { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 0.9rem; }
+.roster-pool-list select { width: auto; max-width: 100%; }
+.roster-pools > select { margin-top: 6px; }
 .roster-pool-add { display: grid; grid-template-columns: 2fr 150px 1.5fr auto; gap: 6px; }
 @media (max-width: 767px) {
     .roster-fields, .roster-merge { grid-template-columns: 1fr; }

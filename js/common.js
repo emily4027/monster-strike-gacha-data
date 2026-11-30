@@ -142,13 +142,13 @@
 
     // 管理員在編輯模式修改名冊：transaction 裡讀最新的修改檔，套用這一個修改後寫回
     // (不會蓋掉其他管理員剛存的修改)。回傳新的名冊 (和 loadRoster 相同的格式)
-    async function saveRosterOp(op, openedBase) {
+    async function saveRosterOp(op, openedBase, poolsData) {
         const base = openedBase || (await loadRoster()).base;
         const ref = docRef(...ROSTER_EDITS_DOC);
         let saved = null;
         await fns().runTransaction(root.db, async (tx) => {
             const snap = await tx.get(ref);
-            saved = root.Roster.applyOp(base, snap.exists() ? snap.data() : null, op);
+            saved = root.Roster.applyOp(base, snap.exists() ? snap.data() : null, op, poolsData);
             tx.set(ref, { ...saved, updatedAt: fns().serverTimestamp() });
         });
         const cached = rosterPromise;
@@ -160,9 +160,11 @@
 
     // 卡池讀不到時回傳空陣列 (只是不標卡池)。角色名稱用名冊的 (含管理員剛改的)，名冊讀不到時用 pools.json 自己附的。
     // 管理員在編輯模式手動補的卡池也套上
-    async function loadPools() {
+    const loadPoolsData = () => fetchJson(POOLS_URL);
+    async function loadPools({ rawData, rawVariant } = {}) {
         try {
-            const data = await fetchJson(POOLS_URL);
+            const data = rawData === undefined ? await loadPoolsData() : rawData;
+            if (!data) return [];
             let names;
             let pools = data;
             try {
@@ -173,7 +175,7 @@
             } catch (e) {
                 console.warn('[DATA] 讀不到角色名冊，卡池用 pools.json 附的名稱', e);
             }
-            return root.CharacterPools.readPools(pools, names);
+            return root.CharacterPools.readPools(pools, names, { rawVariant });
         } catch (e) {
             console.warn('[DATA] 讀不到 pools.json', e);
             return [];
@@ -344,7 +346,7 @@
     root.Shared = {
         GACHA_LOCAL_KEY, THIS_TOOL,
         el, storage, waitForFirebase,
-        loadEvents, readLocalRecords, readCloudRecords, loadPools, loadRoster, saveRosterOp, loadElementClasses, loadElementTable, loadNameFixes, saveNameFix, saveEventEdit, checkAdmin, poolsForEventCount,
+        loadEvents, readLocalRecords, readCloudRecords, loadPools, loadPoolsData, loadRoster, saveRosterOp, loadElementClasses, loadElementTable, loadNameFixes, saveNameFix, saveEventEdit, checkAdmin, poolsForEventCount,
         setStatus, initAuth, loadToolboxMenu
     };
 })(this);

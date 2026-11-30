@@ -20,8 +20,9 @@
 // 管理員在角色頁的編輯模式做的修改，先存在 Firestore shared/roster (「修改檔」)：
 //   { chars: { 編號: 整筆角色資料 (base 選填，記錄修改的底稿) }, merged: { 被合併的編號: 併進去的編號 },
 //     adds: [還沒有編號的新角色], distinct: ["編號|編號"],
-//     pools: [{ id, pool, month, source }]：把角色加進那個月的限定卡池 (管理員手動補的，多半是 2023-09 以前的卡池)，
-//     unpools: [{ id, pool, month }]：把角色從那個月的限定卡池拿掉 }
+//     pools: [{ id, pool, month, source, variant, create }]：把角色加進那個月的限定卡池，
+//     unpools: [{ id, pool, month, variant }]：把角色從那個月的限定卡池拿掉 }
+//   variant 選填，空字串指一般版；create: true 表示明確要求新增一般版。
 //   網頁讀 characters.json 後套上修改檔 (applyEdits)，所以修改立刻生效；
 //   爬蟲每天把修改檔寫回 characters.json 和 pools.json (foldEdits)，寫回去的部分下次執行時從修改檔清掉 (pruneEdits)。
 //
@@ -264,8 +265,8 @@
             merged: isObj(o.merged) ? Object.fromEntries(Object.entries(o.merged).filter(([a, b]) => ID_RE.test(a) && ID_RE.test(b) && a !== b)) : {},
             adds: Array.isArray(o.adds) ? o.adds.filter((c) => isObj(c) && clean(c.name)) : [],
             distinct: Array.isArray(o.distinct) ? o.distinct.filter((k) => typeof k === 'string' && /^c\d{4,}\|c\d{4,}$/.test(k)) : [],
-            pools: Array.isArray(o.pools) ? o.pools.filter(isPoolEdit).map((p) => ({ id: p.id, pool: clean(p.pool), month: p.month, ...(cleanSource(p.source) ? { source: cleanSource(p.source) } : {}) })) : [],
-            unpools: Array.isArray(o.unpools) ? o.unpools.filter(isPoolEdit).map((p) => ({ id: p.id, pool: clean(p.pool), month: p.month })) : [],
+            pools: Array.isArray(o.pools) ? o.pools.filter(isPoolEdit).map((p) => readPoolEdit(p, true)) : [],
+            unpools: Array.isArray(o.unpools) ? o.unpools.filter(isPoolEdit).map((p) => readPoolEdit(p)) : [],
             regulars: Array.isArray(o.regulars) ? [...new Set(o.regulars.map(clean).filter(Boolean))] : []
         };
     }
@@ -274,38 +275,90 @@
     // 管理員手動補的卡池 (修改檔的 pools / unpools)
     // =====================================================
     const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
-    const isPoolEdit = (p) => p && typeof p === 'object' && ID_RE.test(p.id || '') && clean(p.pool) && MONTH_RE.test(p.month || '');
+    const isPoolEdit = (p) => p && typeof p === 'object' && ID_RE.test(p.id || '') && clean(p.pool) && MONTH_RE.test(p.month || '')
+        && (!Object.hasOwn(p, 'variant') || typeof p.variant === 'string');
     const cleanSource = (s) => (/^https:\/\/\S+$/.test(clean(s)) ? clean(s) : '');
-    const poolEditKey = (p) => `${p.id}|${poolKey(p.pool)}|${p.month}`;
+    function readPoolEdit(p, adding) {
+        const source = adding && cleanSource(p.source);
+        return { id: p.id, pool: clean(p.pool), month: p.month,
+            ...(source ? { source } : {}),
+            ...(Object.hasOwn(p, 'variant') ? { variant: p.variant } : {}),
+            ...(p.create === true ? { create: true } : {}) };
+    }
+
+    const poolMonthKey = (p) => JSON.stringify([poolKey(p.pool), p.month]);
     const monthsOf = (p) => (Array.isArray(p.months) ? p.months : typeof p.since === 'string' ? [p.since] : []);
-    // pools.json 裡那個月的限定卡池版本 (卡池名稱比對時忽略空白、全形半形)
-    const findVersion = (list, pool, month) => list.findIndex((p) => p && p.kind === 'limited'
+    const poolVariant = (p) => typeof p.variant === 'string' ? p.variant : '';
+    const poolVersions = (list, pool, month) => list.filter((p) => p && p.kind === 'limited'
         && poolKey(p.pool) === poolKey(pool) && monthsOf(p).includes(month));
 
-    // pools.json (chars 是編號) 套上修改檔的 pools / unpools，回傳新的 pools.json (不改動傳入的物件)
-    //   加：那個月已經有這個卡池的版本 → 加進它的名單；沒有 → 新增一個版本 (卡池名稱沿用既有的寫法)
-    //   拿掉：從那個月的版本的名單拿掉；名單空了就整個版本拿掉
-    function applyPoolEdits(poolsData, rawEdits) {
-        const edits = readEdits(rawEdits);
-        if (!edits.pools.length && !edits.unpools.length) return poolsData;
-        const list = ((poolsData && poolsData.pools) || []).map((p) => ({ ...p, chars: [...(p.chars || [])] }));
-        edits.unpools.forEach((u) => {
-            const i = findVersion(list, u.pool, u.month);
-            if (i < 0) return;
-            list[i].chars = list[i].chars.filter((c) => c !== u.id);
-            if (!list[i].chars.length) list.splice(i, 1);
-        });
-        edits.pools.forEach((a) => {
-            const i = findVersion(list, a.pool, a.month);
-            if (i >= 0) {
-                if (!list[i].chars.includes(a.id)) list[i].chars.push(a.id);
-                if (!list[i].source && a.source) list[i].source = a.source;
-                return;
+    function resolvePoolEdit(list, edit, adding) {
+        const versions = poolVersions(list, edit.pool, edit.month);
+        const explicit = Object.hasOwn(edit, 'variant');
+        const matches = explicit ? versions.filter((p) => poolVariant(p) === edit.variant) : versions;
+        // 沒有記版本的「加」，那個月只有特別版：分不出是不是要加一般版 (舊快取網頁可能洗掉了 variant、create)
+        if (adding && !explicit && matches.length === 1 && poolVariant(matches[0])) {
+            return { versions, reason: '這個月只有特別版，沒有記是哪一版' };
+        }
+        if (matches.length === 1) return { version: matches[0] };
+        // 已經不在這個月的任何版本裡：拿掉就算完成 (版本文字被改過時，這隻還會在改過的版本裡，不會走到這裡)
+        if (!adding && !versions.some((p) => (p.chars || []).includes(edit.id))) return { missing: true };
+        if (matches.length > 1) return { versions, reason: '這個月有多個符合的版本，無法確定要修改哪一個' };
+        if (adding && !edit.variant && (!versions.length || (explicit && edit.create === true))) return { create: true };
+        return { versions, missing: true, reason: '找不到指定的卡池版本' };
+    }
+
+    // 每筆都以同一份卡池為準，避免先拿掉一個版本後，把原本不明的修改套到剩下的版本。
+    function resolvePoolEdits(poolsData, edits) {
+        const list = (poolsData && poolsData.pools) || [];
+        const rows = (entries, adding) => entries.map((edit) => ({ edit, adding, ...resolvePoolEdit(list, edit, adding) }));
+        return [...rows(edits.unpools, false), ...rows(edits.pools, true)];
+    }
+
+    function resolvedPoolConflicts(rows, data) {
+        const byId = new Map(listOf(data).map((c) => [c.id, c]));
+        return rows.filter(({ edit, reason }) => reason && byId.has(edit.id)).map(({ edit, adding, versions, reason }) => ({
+            id: edit.id, name: byId.get(edit.id).name, field: adding ? 'pool' : 'unpool',
+            current: versions.map(poolVariant), wanted: edit, reason
+        }));
+    }
+
+    // pools.json (chars 是編號) 套上修改檔的 pools / unpools，不改動傳入的物件。
+    function applyResolvedPools(poolsData, rows) {
+        if (!rows.length) return poolsData;
+        const originals = (poolsData && poolsData.pools) || [];
+        const versions = new Map(originals.map((p) => [p, { ...p, chars: [...(p.chars || [])] }]));
+        const created = new Map();
+        const removed = new Set();
+        for (const { edit, adding, version, create } of rows) {
+            let target = versions.get(version);
+            if (create) {
+                const key = poolMonthKey(edit);
+                if (!created.has(key)) {
+                    const known = originals.find((p) => p.kind === 'limited' && poolKey(p.pool) === poolKey(edit.pool));
+                    created.set(key, { pool: known ? known.pool : edit.pool, kind: 'limited', months: [edit.month], chars: [] });
+                }
+                target = created.get(key);
             }
-            const known = list.find((p) => p && p.kind === 'limited' && poolKey(p.pool) === poolKey(a.pool));
-            list.push({ pool: known ? known.pool : a.pool, kind: 'limited', months: [a.month], ...(a.source ? { source: a.source } : {}), chars: [a.id] });
-        });
-        return { ...poolsData, pools: list };
+            if (!target) continue;
+            if (adding) {
+                if (!target.source && edit.source) target.source = edit.source;
+                if (!target.chars.includes(edit.id)) target.chars.push(edit.id);
+            } else {
+                target.chars = target.chars.filter((id) => id !== edit.id);
+                removed.add(target);
+            }
+        }
+        return { ...poolsData, pools: [...originals.map((p) => versions.get(p)), ...created.values()]
+            .filter((p) => p.chars.length || !removed.has(p)) };
+    }
+
+    function applyPoolEdits(poolsData, rawEdits) {
+        return applyResolvedPools(poolsData, resolvePoolEdits(poolsData, readEdits(rawEdits)));
+    }
+
+    function poolEditConflicts(poolsData, rawEdits, data) {
+        return resolvedPoolConflicts(resolvePoolEdits(poolsData, readEdits(rawEdits)), data);
     }
 
     // 被合併的編號最後併到哪一隻 (A 併到 B、B 又併到 C → C)
@@ -435,14 +488,14 @@
     }
 
     // 明確的刪除與另一邊編輯整筆形態互斥。其餘情況逐欄合併。
-    function mergeForm(base, wanted, current, legacy, report, field) {
+    function mergeForm(base, wanted, current, legacy, report, field, addition = false) {
         if (!wanted || !current) {
-            const result = mergeValue(base, wanted, current, legacy);
+            const result = mergeValue(base, wanted, current, legacy, addition);
             if (result.reason) report(field, current, wanted, result.reason);
             return result.value;
         }
         const result = Object.fromEntries([...new Set([...FORM_FIELDS, ...fieldsOf(current, wanted, base)])].flatMap((key) => {
-            const merged = mergeValue(base?.[key], wanted[key], current[key], legacy);
+            const merged = mergeValue(base?.[key], wanted[key], current[key], legacy, addition);
             if (merged.reason) report(`${field}.${key}`, current[key], wanted[key], merged.reason);
             return merged.value === undefined ? [] : [[key, merged.value]];
         }));
@@ -450,16 +503,16 @@
     }
 
     const formField = (f) => `forms[${f.name || f.form || f.no || f.tr}]`;
-    function mergeForms(base, wanted, current, legacy, report) {
+    function mergeForms(base, wanted, current, legacy, report, addition = false) {
         let forms;
         if (same(wanted, current) || (!legacy && same(wanted, base))) return current;
         if (!legacy && same(current, base)) forms = wanted;
         else {
             forms = alignForms(current, wanted, base).flatMap(([c, w, b]) => {
-                const value = mergeForm(b, w, c, legacy, report, formField(c || w || b));
+                const value = mergeForm(b, w, c, legacy, report, formField(c || w || b), addition);
                 return value ? [value] : [];
             });
-            forms = forms.length ? orderForms(forms) : undefined;
+            forms = forms.length ? addition && forms.length === current?.length ? forms : orderForms(forms) : undefined;
         }
         if (!forms) return forms;
         const seen = new Map();
@@ -475,27 +528,40 @@
         });
     }
 
-    function mergeCharacter(edit, current) {
-        const { base, ...wanted } = edit;
-        const legacy = !base || typeof base !== 'object' || Array.isArray(base);
+    const ADD_FIELDS = ['element', 'kind', 'no', 'debut', 'aliases', 'poolAliases', 'forms'];
+    const unorderedAliases = (a, b) => Array.isArray(a) && Array.isArray(b) && same([...a].sort(), [...b].sort());
+    function sameAddValue(key, wanted, current) {
+        if (key === 'aliases') return unorderedAliases(wanted, current);
+        if (key === 'poolAliases' && wanted && current) {
+            const keys = Object.keys(wanted);
+            return keys.length === Object.keys(current).length && keys.every((k) => unorderedAliases(wanted[k], current[k]));
+        }
+        return false;
+    }
+
+    function mergeCharacter(edit, current, addition = false) {
+        const { base: ancestor, ...wanted } = edit;
+        const base = addition ? undefined : ancestor;
+        const legacy = addition || !base || typeof base !== 'object' || Array.isArray(base);
         const conflicts = [];
         const report = (field, currentValue, wantedValue, reason) => {
             conflicts.push({ id: current.id, name: current.name, field, current: currentValue, wanted: wantedValue, reason });
         };
         const character = { ...current };
-        delete character.new;
-        for (const key of fieldsOf(wanted, current, base)) {
+        if (!addition) delete character.new;
+        for (const key of addition ? ADD_FIELDS.filter((k) => wanted[k] !== undefined) : fieldsOf(wanted, current, base)) {
             if (['id', 'base', 'new'].includes(key)) continue;
             let result;
             if (key === 'forms') {
-                const forms = mergeForms(base?.forms, wanted.forms, current.forms, legacy, report);
+                const forms = mergeForms(base?.forms, wanted.forms, current.forms, legacy, report, addition);
                 // 名稱和階段都可能變動。若合併會讓下次比對到不同的形態，先保留名冊的形態。
-                if (!same(forms, current.forms) && !same(forms, mergeForms(base?.forms, wanted.forms, forms, legacy, () => {}))) {
+                if (!same(forms, current.forms) && !same(forms, mergeForms(base?.forms, wanted.forms, forms, legacy, () => {}, addition))) {
                     result = { value: current.forms, reason: '形態名稱或階段有歧義，無法穩定比對' };
                 } else result = { value: forms };
             } else {
                 // 舊修改沒有屬性時，保留爬蟲從屬性表帶進名冊的值，其他欄位一樣就能清掉。
-                result = mergeValue(base?.[key], wanted[key], current[key], legacy, key === 'element');
+                result = addition && sameAddValue(key, wanted[key], current[key]) ? { value: current[key] }
+                    : mergeValue(base?.[key], wanted[key], current[key], legacy, key === 'element');
             }
             if (result.reason) report(key, current[key], wanted[key], result.reason);
             if (result.value === undefined) delete character[key];
@@ -503,7 +569,7 @@
         }
         // 改了名稱但別名衝突：舊名稱仍要找得到 (抽卡紀錄寫的是舊名稱)，補進名冊現有的別名；管理員存的別名照樣留在修改檔
         const has = (c, name) => namesOf(c).some((n) => poolKey(n) === poolKey(name));
-        if (conflicts.some((c) => c.field === 'aliases') && has(wanted, current.name) && !has(character, current.name)) {
+        if (!addition && conflicts.some((c) => c.field === 'aliases') && has(wanted, current.name) && !has(character, current.name)) {
             character.aliases = [...(character.aliases || []), current.name];
         }
         return { character, conflicts };
@@ -607,6 +673,94 @@
         return { characters: result.characters, merged: result.merged, conflicts: [...conflicts, ...result.blocked], rejected };
     }
 
+    function addOwners(characters, name, data, merged) {
+        const key = poolKey(name);
+        const hasName = (c) => namesOf(c).some((n) => poolKey(n) === key)
+            || Object.values(c.poolAliases || {}).some((list) => Array.isArray(list) && list.some((n) => poolKey(n) === key));
+        const formal = characters.filter((c) => poolKey(c.name) === key);
+        if (formal.length) return formal;
+        const targets = new Set(listOf(data).filter((c) => merged?.[c.id] && hasName(c)).map((c) => mergeTarget(merged, c.id)));
+        return characters.filter((c) => hasName(c) || targets.has(c.id));
+    }
+
+    const addConflict = (add, owner, field, current, wanted, reason) => ({
+        id: owner?.id || '', name: owner?.name || add.name, field, current, wanted, reason, addName: add.name
+    });
+
+    function compareAdd(add, owner) {
+        const { character, conflicts } = mergeCharacter(add, owner, true);
+        const changes = ADD_FIELDS.filter((k) => !same(character[k], owner[k]));
+        return { character, changes, conflicts: conflicts.map((c) => ({ ...c, addName: add.name })) };
+    }
+
+    function addLanded(add, owner, edits) {
+        if (!owner || owner.pending || edits.merged[owner.id]) return false;
+        const { changes, conflicts } = compareAdd(add, owner);
+        return !changes.length && !conflicts.length;
+    }
+
+    function resolveAdds(data, edits, resolved) {
+        const characters = [...resolved.characters];
+        const conflicts = [...resolved.conflicts];
+        const pending = [];
+        const withheld = new Map();
+        const counts = new Map();
+        for (const add of edits.adds) {
+            const key = poolKey(add.name);
+            counts.set(key, (counts.get(key) || 0) + 1);
+        }
+        for (const add of edits.adds) {
+            const key = poolKey(add.name);
+            const owners = addOwners([...characters, ...pending], add.name, data, resolved.merged);
+            const owner = owners[0];
+            if (counts.get(key) > 1 || owners.length > 1) {
+                if (owners.length === 1 && addLanded(add, owner, edits)) continue;
+                const reason = owners.length > 1 ? '這個名稱對到多隻角色' : '有多筆同名的待新增資料';
+                conflicts.push(...(owners.length ? owners : [null]).map((c) => addConflict(add, c, 'character', c?.name, add, reason)));
+                if (!owner) withheld.set(key, { id: '', name: add.name, pending: true });
+                continue;
+            }
+            if (owner) {
+                const result = compareAdd(add, owner);
+                conflicts.push(...result.conflicts);
+                // 只撞到別名或形態時，所有已填欄位都要在對應欄位找得到才算落地。
+                // 別名清單比較整組，順序不限；形態逐筆對齊後確認已填的欄位。
+                // 形態編號不等於角色本身的圖鑑編號。這種比對只用來確認，不補欄位。
+                if (poolKey(owner.name) !== key || owner.pending || edits.merged[owner.id]) {
+                    const reason = edits.merged[owner.id] ? '這隻角色正在等待合併' : '名稱只對到別名、形態或另一筆待新增資料';
+                    for (const field of result.changes) {
+                        conflicts.push(addConflict(add, owner, field, owner[field], add[field], reason));
+                    }
+                    continue;
+                }
+                if (!result.changes.length) continue;
+                const candidate = characters.map((c) => c === owner ? result.character : c);
+                const priorNames = new Set(namesOf(owner).map(poolKey));
+                let problem;
+                indexRoster({ characters: [...candidate, ...pending] }, (message, name, owners) => {
+                    if (owners.includes(result.character) && !priorNames.has(name)) problem ||= message;
+                });
+                if (problem) conflicts.push(addConflict(add, owner, 'character', owner, add, problem));
+                else characters[characters.indexOf(owner)] = result.character;
+                continue;
+            }
+            const candidate = { ...withoutBase(add), id: '', pending: true };
+            let problem;
+            let other;
+            indexRoster({ characters: [...characters, ...pending, candidate] }, (message, name, owners) => {
+                if (owners.includes(candidate) && !problem) {
+                    problem = message;
+                    other = owners.find((c) => c !== candidate);
+                }
+            });
+            if (problem) conflicts.push(addConflict(add, other, 'character', other?.name, add, problem));
+            else pending.push(candidate);
+        }
+        const display = [...characters, ...pending];
+        return { characters, pending,
+            withheld: [...withheld.values()].filter((c) => !addOwners(display, c.name, data, resolved.merged).length), conflicts };
+    }
+
     // characters.json 套上修改檔 → 網頁用的名冊
     //   回傳 { data, names: { 編號: 名稱 } (含被合併的編號，給 pools.js 的 readPools 用), conflicts: 還沒套用的衝突 }
     //   還沒有編號的新角色：id 是空字串、pending: true
@@ -615,12 +769,10 @@
         return applyResolved(data, edits, resolveEdits(data, edits));
     }
 
-    function applyResolved(data, edits, { characters, merged, conflicts = [] }) {
-        const { byKey } = indexRoster({ characters });
-        edits.adds.forEach((c) => {
-            if (byKey.has(poolKey(c.name))) return;   // 已經寫回名冊了
-            characters.push({ ...withoutBase(c), id: '', pending: true });
-        });
+    function applyResolved(data, edits, resolved, adds = resolveAdds(data, edits, resolved)) {
+        const { merged } = resolved;
+        const { conflicts } = adds;
+        const characters = [...adds.characters, ...adds.pending, ...adds.withheld];
         const distinct = [...new Set([...((data && data.distinct) || []).map(([a, b]) => pairKey(a, b)), ...edits.distinct])];
         const names = Object.fromEntries(characters.filter((c) => c.id).map((c) => [c.id, c.name]));
         Object.keys(merged).forEach((id) => { const to = mergeTarget(merged, id); if (names[to]) names[id] = names[to]; });
@@ -713,12 +865,13 @@
     // 在修改檔上套用一個修改，回傳新的修改檔 (不改動傳入的物件)。data：characters.json
     //   { type: 'save', id, character }：存這隻角色 (同時當成確認過，拿掉 new)；改了名稱時舊名稱自動加進別名
     //   { type: 'add', character, original }：加一隻還沒有編號的新角色 (original：要取代的那筆還沒編號的角色名稱)
+    //   { type: 'cancelAdd', name }：取消以這個名稱儲存的待新增資料
     //   { type: 'merge', from, fromName, into, as }：from (編號；還沒編號的角色給 fromName) 其實是 into 這隻，
     //        名稱併成 into 的別名 (as: 'alias') 或形態 (as: 'form')
     //   { type: 'distinct', a, b }：確認是不同角色 (不再提示)
     //   { type: 'regular', name }：名冊沒有的名稱是常駐角色，寫進屬性表 (elements.json)
     // 不合理的修改會丟出錯誤，訊息可以直接顯示給使用者
-    function applyOp(data, rawEdits, op) {
+    function applyOp(data, rawEdits, op, poolsData) {
         const edits = readEdits(rawEdits);
         const next = { chars: { ...edits.chars }, merged: { ...edits.merged }, adds: [...edits.adds], distinct: [...edits.distinct],
             pools: [...edits.pools], unpools: [...edits.unpools], regulars: [...edits.regulars] };
@@ -741,7 +894,8 @@
             const problems = indexRoster({ characters: characters.filter((c) => !c.pending || !byKey.has(poolKey(c.name))) }).problems;
             checkProblems(problems);
             const ambiguousForms = resolved.conflicts.some((c) => c.id === old.id && c.field === 'forms');
-            next.chars[old.id] = rebaseCharacter(rawById.get(old.id), edits.chars[old.id], old, shown, character,
+            const visible = resolved.characters.find((c) => c.id === old.id);
+            next.chars[old.id] = rebaseCharacter(rawById.get(old.id), edits.chars[old.id], visible, shown, character,
                 resolved.rejected.has(old.id), ambiguousForms);
         };
         // 合併因為衝突還沒生效的角色：這時再改它，等合併生效就會不見，所以先擋下
@@ -757,13 +911,26 @@
             checkWaiting(old);
             const character = cleanCharacter({ ...op.character, id: op.id }, false);
             const shown = op.shown ? cleanCharacter(op.shown, false) : old;
+            const touched = ADD_FIELDS.filter((k) => !same(shown[k], character[k]));
             // 改了名稱：舊名稱自動留成別名，卡池和舊紀錄寫的舊名稱還認得 (使用者自己刪掉別名就不會再加回來，因為下次存檔時舊名稱就是現在的名稱)
             if (poolKey(shown.name) !== poolKey(character.name) && !namesOf(character).some((n) => poolKey(n) === poolKey(shown.name))) {
                 character.aliases = [...(character.aliases || []), shown.name];
             }
             save(old, shown, character);
+            next.adds = next.adds.map((add) => {
+                const owners = addOwners(listOf(current).filter((c) => c.id), add.name, data, resolved.merged);
+                if (owners.length !== 1 || owners[0].id !== op.id) return add;
+                return Object.fromEntries(Object.entries(add).filter(([k]) => !touched.includes(k)));
+            });
+        } else if (type === 'cancelAdd') {
+            next.adds = next.adds.filter((c) => poolKey(c.name) !== poolKey(op.name));
+            if (next.adds.length === edits.adds.length) throw new Error('找不到這筆待新增的資料');
+            return writableEdits(next);
         } else if (type === 'add') {
             const character = cleanCharacter({ ...op.character, id: undefined }, false);
+            if (next.adds.filter((c) => poolKey(c.name) === poolKey(op.original || character.name)).length > 1) {
+                throw new Error('有多筆同名的待新增資料，請先取消再新增');
+            }
             const others = indexRoster({ characters: listOf(current).filter((c) => !(c.pending && poolKey(c.name) === poolKey(op.original || character.name))) }).byKey;
             const taken = namesOf(character).find((n) => others.has(poolKey(n)));
             if (taken) {
@@ -799,7 +966,7 @@
             if (op.from) {
                 delete next.chars[op.from];
                 next.merged[op.from] = op.into;
-            } else {
+            } else if (source.pending) {
                 next.adds = next.adds.filter((c) => poolKey(c.name) !== poolKey(source.name));
             }
             save(target, target, cleanCharacter({ ...merged, id: op.into }, false), source);
@@ -818,19 +985,33 @@
         } else if (type === 'pool' || type === 'unpool') {
             const c = listOf(current).find((x) => x.id === op.id && !x.pending);
             if (!c) throw new Error(op.id ? '找不到這隻角色（可能已經被合併）' : '新角色要等爬蟲編號後才能加卡池');
-            const entry = { id: op.id, pool: clean(op.pool), month: clean(op.month) };
+            const explicit = Object.hasOwn(op, 'variant');
+            if (explicit && typeof op.variant !== 'string') throw new Error('卡池版本格式不正確');
+            const entry = { id: op.id, pool: clean(op.pool), month: clean(op.month), ...(explicit ? { variant: op.variant } : {}) };
             if (!entry.pool) throw new Error('要填卡池名稱');
             if (!MONTH_RE.test(entry.month)) throw new Error('要選哪一年哪個月');
-            const key = poolEditKey(entry);
-            next.pools = next.pools.filter((p) => poolEditKey(p) !== key);
-            next.unpools = next.unpools.filter((p) => poolEditKey(p) !== key);
+            const list = poolsData?.pools || [];
+            const remove = (p, adding) => p.id === entry.id && poolMonthKey(p) === poolMonthKey(entry)
+                && (p.variant === entry.variant || (explicit && (!Object.hasOwn(p, 'variant')
+                    || (poolsData && resolvePoolEdit(list, p, adding).missing))));
+            next.pools = next.pools.filter((p) => !remove(p, true));
+            next.unpools = next.unpools.filter((p) => !remove(p, false));
             if (type === 'pool') {
                 const source = clean(op.source);
                 if (source && !cleanSource(source)) throw new Error('公告網址要是 https:// 開頭的網址');
-                next.pools.push({ ...entry, ...(source ? { source } : {}) });
-            } else if (!edits.pools.some((p) => poolEditKey(p) === key)) {
-                // 修改檔裡還沒寫回的「加」直接取消就好；已經在 pools.json 裡的才要記一筆「拿掉」
-                next.unpools.push(entry);
+                next.pools.push({ ...entry, ...(source ? { source } : {}),
+                    ...(entry.variant === '' && op.create === true ? { create: true } : {}) });
+            } else {
+                const { version } = resolvePoolEdit(list, entry, false);
+                const cancel = edits.pools.some((p) => {
+                    if (!remove(p, true)) return false;
+                    if (!explicit) return true;   // 舊快取網頁的取消行為
+                    if (!poolsData) return false;
+                    const add = resolvePoolEdit(list, p, true);
+                    return (add.version && add.version === version) || (add.create && entry.variant === '');
+                });
+                // 只有尚未寫回的「加」可直接取消；原本就在該版本裡的角色仍要記一筆「拿掉」。
+                if (!cancel || (explicit && version?.chars?.includes(entry.id))) next.unpools.push(entry);
             }
             return writableEdits(next);
         } else {
@@ -851,18 +1032,16 @@
         const original = indexRoster(data).problems;
         if (original.length) throw new Error('套用管理員的修改前名冊就有問題：\n' + original.join('\n'));
         const resolved = resolveEdits(data, edits);
-        const applied = applyResolved(data, edits, resolved).data;
-        let roster = { ...data, characters: listOf(applied).filter((c) => !c.pending) };
-        const { byKey } = indexRoster(roster);
+        const adds = resolveAdds(data, edits, resolved);
+        const applied = applyResolved(data, edits, resolved, adds).data;
+        let roster = { ...data, characters: adds.characters };
         let added = 0;
         let skipped = 0;
-        listOf(applied).filter((c) => c.pending).forEach((c) => {
-            if (byKey.has(poolKey(c.name))) return;
+        adds.pending.forEach((c) => {
             if (options.skipAdds) { skipped += 1; return; }
             const { pending, id, ...rest } = c;
             const result = addCharacter(roster, c.name, '', rest);
             roster = result.data;
-            byKey.set(poolKey(c.name), result.character);
             added += 1;
         });
         if (applied.distinct.length) roster.distinct = applied.distinct.map(([a, b]) => [a, b].sort()).sort();
@@ -871,7 +1050,8 @@
         if (problems.length) throw new Error('套用管理員的修改後名冊有問題：\n' + problems.join('\n'));
 
         const { byId, byKey: rosterByKey } = indexRoster(roster);
-        const withPools = applyPoolEdits(poolsData, edits);
+        const poolRows = resolvePoolEdits(poolsData, edits);
+        const withPools = applyResolvedPools(poolsData, poolRows);
         const oldNames = (poolsData && poolsData.names) || {};
         // 名冊沒有的編號 (孤兒)：通常是卡池 PR 開著時 main 上合併了角色，PR 合併後 pools.json 還留著舊編號。
         //   pools.json 的 names 記著它原本的名稱，名冊裡找得到這個名稱 (合併後變成別名或形態) 就換成那隻，找不到就從卡池拿掉
@@ -901,7 +1081,8 @@
             + edits.pools.length + edits.unpools.length + edits.regulars.length;
         // 管理員標成常駐的名稱：寫進屬性表 (fold-roster.js)；名冊裡已經有的不算
         const regulars = edits.regulars.filter((n) => !rosterByKey.has(poolKey(n)));
-        return { data: roster, pools: remapped, changed, skipped, orphans, regulars, conflicts: resolved.conflicts };
+        return { data: roster, pools: remapped, changed, skipped, orphans, regulars,
+            conflicts: [...adds.conflicts, ...resolvedPoolConflicts(poolRows, data)] };
     }
 
     // 修改檔裡已經寫回 characters.json 的部分拿掉。data：已經 commit 的 characters.json
@@ -913,19 +1094,29 @@
         const resolved = resolveEdits(data, edits);
         const conflicted = new Set(resolved.conflicts.map((c) => c.id));
         const have = new Set(((data && data.distinct) || []).map(([a, b]) => pairKey(a, b)));
-        const list = (poolsData && poolsData.pools) || [];
+        const keepPool = ({ edit, adding, version, reason }) => {
+            if (!byId.has(edit.id)) return false;
+            if (reason) return true;
+            const inPool = !!version?.chars?.includes(edit.id);
+            return adding ? !inPool : inPool;
+        };
+        const poolRows = poolsData ? resolvePoolEdits(poolsData, edits).filter(keepPool) : [];
         const tableKeys = new Set(Object.keys(table || {}).map(poolKey));
-        const inPool = (p) => { const i = findVersion(list, p.pool, p.month); return i >= 0 && (list[i].chars || []).includes(p.id); };
+        // 有多筆同名時整組保留，避免只清已落地的一筆，卻在下次把原本有歧義的另一筆套上。
+        const unsettledAdds = new Set(edits.adds.filter((add) => {
+            const [owner, other] = addOwners(listOf(data), add.name);
+            return other || !addLanded(add, owner, edits);
+        }).map((add) => poolKey(add.name)));
         // 角色已經被合併掉 (名冊沒有這個編號) 的也清掉：寫回時已經換成併進去的那隻
         return writableEdits({
             chars: Object.fromEntries(Object.entries(edits.chars).filter(([id, c]) => byId.has(id)
                 && (conflicted.has(id) || !same(mergeCharacter(c, byId.get(id)).character, byId.get(id))))
                 .map(([id, c]) => [id, settleBase(c, byId.get(id))])),
             merged: Object.fromEntries(Object.entries(edits.merged).filter(([from]) => byId.has(from))),
-            adds: edits.adds.filter((c) => !byKey.has(poolKey(c.name))),
+            adds: edits.adds.filter((add) => unsettledAdds.has(poolKey(add.name))),
             distinct: edits.distinct.filter((k) => !have.has(k)),
-            pools: poolsData ? edits.pools.filter((p) => byId.has(p.id) && !inPool(p)) : edits.pools,
-            unpools: poolsData ? edits.unpools.filter((p) => byId.has(p.id) && inPool(p)) : edits.unpools,
+            pools: poolsData ? poolRows.filter((r) => r.adding).map((r) => r.edit) : edits.pools,
+            unpools: poolsData ? poolRows.filter((r) => !r.adding).map((r) => r.edit) : edits.unpools,
             regulars: edits.regulars.filter((n) => !byKey.has(poolKey(n)) && !tableKeys.has(poolKey(n)))
         });
     }
@@ -954,19 +1145,25 @@
 
     const FIELD_NAMES = { name: '名稱', no: '圖鑑編號', element: '屬性', kind: '類別', debut: '第一次推出', aliases: '別名', poolAliases: '卡池別名', forms: '形態', form: '階段', tr: '譯名' };
     // 衝突 (mergeCharacter、resolveEdits 的 conflicts) 給管理員看的說明
-    function conflictText({ field, current, wanted, reason }) {
+    function conflictText({ field, current, wanted, reason, addName }) {
         if (field === 'merged') return '合併還沒生效（和名冊衝突），請再按一次「合併過去」';
-        if (field === 'character') return `修改還沒套用：${reason}`;
+        const prefix = addName ? `「${addName}」待新增的資料：` : '';
+        if (field === 'character') return `${prefix}修改還沒套用：${reason}`;
+        if (field === 'pool' || field === 'unpool') {
+            const variant = Object.hasOwn(wanted, 'variant') ? `・${wanted.variant || '一般版'}` : '';
+            return `「${wanted.pool}」（${wanted.month}${variant}）還沒${field === 'pool' ? '加入' : '拿掉'}：${reason}`;
+        }
         const show = (key, v) => {
             if (v === undefined || v === null || v === '') return '（沒有）';
             if (key === 'kind') return KINDS[v] || v;
             if (Array.isArray(v)) return v.map((x) => (typeof x === 'string' ? x : x.name || x.tr || x.form || x.no)).join('、') || '（沒有）';
+            if (key === 'poolAliases' && typeof v === 'object') return Object.entries(v).map(([pool, names]) => `${pool}：${[].concat(names).join('、')}`).join('；');
             return typeof v === 'object' ? v.name || v.tr || v.form || v.no || '（沒有）' : v;
         };
         const part = /^forms\[(.*)\](?:\.(\w+))?$/.exec(field);
         const key = part ? part[2] || 'forms' : field;
         const label = part ? `形態「${part[1]}」${part[2] ? `的${FIELD_NAMES[part[2]] || part[2]}` : ''}` : FIELD_NAMES[field] || field;
-        return `${label}和名冊不同，還沒套用（名冊：${show(key, current)}；你的：${show(key, wanted)}）`;
+        return `${prefix}${label}和名冊不同，還沒套用（名冊：${show(key, current)}；你的：${show(key, wanted)}）`;
     }
 
     // 每隻角色的狀況，依嚴重程度排序。回傳 [{ character, issues: [{ type, text }] }]，有狀況的在前
@@ -981,7 +1178,8 @@
         const inPool = options.inPool || (() => false);
         const similarOf = options.similarOf || new Map();
         const rows = listOf(data).map((c) => {
-            const issues = (options.conflicts || []).filter((x) => c.id && x.id === c.id).map((x) => ({ type: 'conflict', text: conflictText(x) }));
+            const issues = (options.conflicts || []).filter((x) => c.id ? x.id === c.id : c.pending && !x.id && poolKey(x.name) === poolKey(c.name))
+                .map((x) => ({ type: 'conflict', text: conflictText(x), ...(x.addName ? { addName: x.addName } : {}) }));
             if (c.new) issues.push({ type: 'new', text: '爬蟲新增，請確認不是既有角色的另一種寫法' });
             if (c.pending) issues.push({ type: 'pending', text: '已加進名冊，等爬蟲下次執行時編號' });
             if ((c.kind === 'limited' || c.kind === 'period') && !namesOf(c).some((n) => inPool(n))) {
@@ -1013,7 +1211,7 @@
         ID_RE, KINDS, FORMS, NOTE, namesOf, displayForms, displayName, indexRoster, findCharacter, nextId, addCharacter,
         poolsToNames, poolsToIds, rosterOverrides, rosterElements, applyElements, moveRosterElements, formatRoster,
         readEdits, mergeTarget, cleanCharacter, applyEdits, applyOp, foldEdits, pruneEdits, rosterIssues, hasDexNumbers,
-        applyPoolEdits, nameClash, outsideRows, conflictText
+        applyPoolEdits, poolEditConflicts, poolVersions, poolVariant, nameClash, outsideRows, conflictText
     };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     else root.Roster = api;

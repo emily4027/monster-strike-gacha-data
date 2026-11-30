@@ -70,6 +70,7 @@ document.addEventListener('DOMContentLoaded', () => {
     let aliasMap = new Map();
     let similarMap = new Map();
     let pools = [];
+    let committedPools = null;
     let limitedOf = buildLimitedLookup([]);
     let nameFixes = readNameFixes(null);
     let elementClass = () => '';   // 角色名稱 → 屬性的 CSS class
@@ -521,12 +522,35 @@ document.addEventListener('DOMContentLoaded', () => {
         updateFixNames();
     }
 
+    async function loadPagePools(rawData) {
+        if (S.loadPoolsData) {
+            try { committedPools = rawData || await S.loadPoolsData(); }
+            catch (e) { console.warn('[DATA] 讀不到 pools.json', e); }
+        }
+        return S.loadPools({ rawData: S.loadPoolsData ? committedPools : undefined, rawVariant: true });
+    }
+
     // 存一個修改；成功後卡池的名稱和屬性顏色也跟著更新
     async function saveRosterOp(op, keepOpen, errorBox, openedBase) {
         try {
-            setRoster(await S.saveRosterOp(op, openedBase));
+            let poolBase;
+            if (op.type === 'pool' || op.type === 'unpool') {
+                if (!committedPools || !S.loadPoolsData || !Roster.poolVersions) {
+                    throw new Error('讀不到卡池版本，請重新整理頁面再試一次');
+                }
+                // 開著表單時爬蟲可能已寫回原本暫存的「加」。以最新的名單判斷要取消還是拿掉。
+                poolBase = await S.loadPoolsData();
+                if (op.type === 'pool' && !Object.hasOwn(op, 'variant')) {
+                    if (Roster.poolVersions(poolBase.pools || [], op.pool, op.month).length) {
+                        throw new Error('卡池版本已更新，請重新整理頁面再試一次');
+                    }
+                    // 還沒有版本：記成一般版 (不是 create)，寫回後那個月又多出特別版時，仍認得加到哪一版
+                    op = { ...op, variant: '' };
+                }
+            }
+            setRoster(await S.saveRosterOp(op, openedBase, poolBase));
             openName = keepOpen || '';
-            pools = await S.loadPools();
+            pools = await loadPagePools(poolBase);
             limitedOf = buildLimitedLookup(pools);
             renderPoolOptions();
             elementClass = await S.loadElementClasses();
@@ -564,10 +588,12 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         if (!rosterSimilar) rosterSimilar = findSimilarNames(data.characters.map((c) => c.name));
         const inPoolKeys = new Set(pools.flatMap((p) => p.chars).map(poolKey));
+        const poolConflicts = committedPools && Roster.poolEditConflicts
+            ? Roster.poolEditConflicts(committedPools, roster.edits, data) : [];
         const rows = Roster.rosterIssues(data, {
             inPool: (n) => inPoolKeys.has(poolKey(n)),
             similarOf: rosterSimilar,
-            conflicts: roster.conflicts,
+            conflicts: [...(roster.conflicts || []), ...poolConflicts],
             recordNames: buildCatalog(records, { rename: fixedName }).map((e) => e.name).filter((n) => !isOutsideRoster(n))
         });
         const isIssue = (r) => r.issues.some((i) => i.type !== 'pending');
@@ -721,6 +747,13 @@ document.addEventListener('DOMContentLoaded', () => {
         const save = el('button', 'btn btn-sm btn-accent', saveText);
         save.type = 'submit';
         actions.appendChild(save);
+        const pendingAdds = new Map(row.issues.filter((i) => i.addName).map((i) => [poolKey(i.addName), i.addName]));
+        for (const name of pendingAdds.values()) {
+            actions.appendChild(smallButton('取消待新增的資料', 'btn-outline-secondary', () => {
+                if (!confirm(`取消「${name}」待新增的資料？`)) return;
+                saveRosterOp({ type: 'cancelAdd', name }, c.name, error);
+            }));
+        }
         // 名冊只放 ★6 的限定、期間限定、合作：常駐、★5、合作禮包等標成常駐，寫進屬性表，不再提示
         if (c.missing && !c.outside) actions.appendChild(smallButton('是常駐等其他角色（不放名冊）', 'btn-outline-secondary',
             () => saveRosterOp({ type: 'regular', name: c.name }, '', error)));
@@ -817,24 +850,59 @@ document.addEventListener('DOMContentLoaded', () => {
         return box;
     }
 
+    // ['2024-08', '2024-09', '2025-01'] → 「2024-08～2024-09、2025-01」
+    function monthRanges(months) {
+        const index = (m) => Number(m.slice(0, 4)) * 12 + Number(m.slice(5));
+        const ranges = [];
+        months.forEach((m) => {
+            const last = ranges[ranges.length - 1];
+            if (last && index(m) === index(last[1]) + 1) last[1] = m;
+            else ranges.push([m, m]);
+        });
+        return ranges.map(([a, b]) => (a === b ? a : `${a}～${b}`)).join('、');
+    }
+
     // 出自卡池：列出這隻角色在哪些卡池，管理員可以手動補 (多半是爬蟲讀不到的 2023-09 以前的卡池)。按了就存，不用按「儲存」
     function renderPoolEditor(c, error) {
         const keys = new Set(Roster.namesOf(c).map(poolKey));
         const wrap = el('div', 'roster-pools');
         const mine = pools.filter((p) => p.chars.some((n) => keys.has(poolKey(n))));
+        // pools.json 每換一次名單就多一個版本；對這隻角色來說是同一個卡池，所以合成一行 (特別版另外一行)。
+        // 官網的限定角色名單 (沒有月份) 和合作卡池不能在這裡拿掉
+        const groups = new Map();
+        mine.forEach((p) => {
+            const variant = p.rawVariant ?? p.variant ?? '';
+            const key = JSON.stringify([p.kind, p.pool, variant]);
+            if (!groups.has(key)) groups.set(key, { kind: p.kind, pool: p.pool, variant, versions: [] });
+            groups.get(key).versions.push(p);
+        });
         const list = el('ul', 'roster-pool-list');
         if (!mine.length) list.appendChild(el('li', 'hint', '還沒有卡池資料'));
-        mine.forEach((p) => {
+        groups.forEach((g) => {
             const li = el('li');
-            const when = p.kind === 'collab' ? '合作' : p.months.length ? p.months.join('、') : '官網的限定角色名單';
-            li.appendChild(el('span', '', `${p.pool}（${when}）`));
-            // 官網的限定角色名單 (沒有月份) 和合作卡池不能在這裡拿掉
-            if (p.kind === 'limited' && p.months.length) {
+            const dated = g.kind === 'limited' ? g.versions.filter((p) => p.months.length) : [];
+            const when = g.kind === 'collab' ? '合作'
+                : dated.length ? monthRanges([...new Set(dated.flatMap((p) => p.months))].sort()) : '官網的限定角色名單';
+            li.appendChild(el('span', '', `${g.pool}（${when}${g.variant ? `・${g.variant}` : ''}）`));
+            const removeFrom = (p) => {
+                const detail = `${monthRanges(p.months)}${g.variant ? `・${g.variant}` : ''}`;
+                if (!confirm(`把「${c.name}」從「${g.pool}」（${detail}）拿掉？`)) return;
+                error.textContent = '';
+                saveRosterOp({ type: 'unpool', id: c.id, pool: g.pool, month: p.months[0], variant: g.variant }, c.name, error);
+            };
+            if (dated.length) {
+                // 有好幾段名單不同的時期：按了才選要拿掉哪一段
+                const period = dated.length > 1 ? selectOf([['', '要拿掉哪段時期？'], ...dated.map((p, n) => [String(n), monthRanges(p.months)])]) : null;
+                if (period) {
+                    period.hidden = true;
+                    period.setAttribute('aria-label', `要從「${g.pool}」拿掉的時期`);
+                }
                 li.appendChild(smallButton('拿掉', 'btn-outline-secondary', () => {
-                    if (!confirm(`把「${c.name}」從「${p.pool}」（${p.months.join('、')}）拿掉？`)) return;
-                    error.textContent = '';
-                    saveRosterOp({ type: 'unpool', id: c.id, pool: p.pool, month: p.months[0] }, c.name, error);
+                    if (!period) removeFrom(dated[0]);
+                    else if (period.hidden) period.hidden = false;
+                    else if (dated[period.value]) removeFrom(dated[period.value]);
                 }));
+                if (period) li.appendChild(period);
             }
             list.appendChild(li);
         });
@@ -848,12 +916,42 @@ document.addEventListener('DOMContentLoaded', () => {
         const source = el('input', 'form-control form-control-sm');
         source.type = 'url';
         source.placeholder = '公告網址（選填）';
+        const version = selectOf([]);
+        version.setAttribute('aria-label', '卡池版本');
+        let choices = [];
+        let editingMonth;
+        const updateVersions = () => {
+            const key = JSON.stringify([poolKey(pool.value), month.value]);
+            if (key === editingMonth) return;
+            editingMonth = key;
+            const versions = committedPools && Roster.poolVersions
+                ? Roster.poolVersions(committedPools.pools || [], pool.value, month.value) : [];
+            choices = versions.map((p) => ({ variant: Roster.poolVariant(p) }));
+            const hasRegular = choices.some((p) => p.variant === '');
+            if (choices.length && !hasRegular) choices.push({ variant: '', create: true });
+            const options = [['', '請選卡池版本'], ...choices.map((p, i) => [
+                String(i), p.variant || (p.create ? '另外新增一般版' : '一般版')
+            ])];
+            version.replaceChildren(...selectOf(options).children);
+            version.value = versions.length === 1 ? '0' : '';
+            if (choices.length > 1) wrap.appendChild(version);
+            else version.remove();
+        };
+        pool.addEventListener('input', updateVersions);
+        month.addEventListener('input', updateVersions);
         const row = el('div', 'roster-pool-add');
         row.append(pool, month, source, smallButton('加到卡池', 'btn-outline-primary', () => {
             error.textContent = '';
-            saveRosterOp({ type: 'pool', id: c.id, pool: pool.value, month: month.value, source: source.value }, c.name, error);
+            updateVersions();
+            if (choices.length > 1 && !version.value) {
+                error.textContent = '這個月有多個版本，請選一個';
+                return;
+            }
+            saveRosterOp({ type: 'pool', id: c.id, pool: pool.value, month: month.value, source: source.value,
+                ...(choices[version.value] || {}) }, c.name, error);
         }));
         wrap.append(list, row);
+        updateVersions();
         return labeled('出自卡池', wrap, '按「加到卡池」就存，不用再按儲存。同一個月已經有這個卡池時，會加進它的名單');
     }
 
@@ -899,7 +997,7 @@ document.addEventListener('DOMContentLoaded', () => {
         aliasMap = buildAliasMap(events);
         render();
     });
-    S.loadPools().then((list) => {
+    loadPagePools().then((list) => {
         pools = list;
         limitedOf = buildLimitedLookup(pools);
         renderPoolOptions();

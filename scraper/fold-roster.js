@@ -24,9 +24,10 @@ const ELEMENTS_FILE = path.join(__dirname, '..', 'elements.json');
 const readText = (file) => fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
-function conflictWarning({ id, name, field, current, wanted, reason }) {
+function conflictWarning({ id, name, field, current, wanted, reason, addName }) {
     const show = (value) => value === undefined ? '（未填）' : JSON.stringify(value);
-    const message = `${id}「${name}」${field}：${reason}；名冊值 ${show(current)}，使用者值 ${show(wanted)}`;
+    const pending = addName ? `待新增的資料「${addName}」的` : '';
+    const message = `${id}「${name}」${pending}${field}：${reason}；名冊值 ${show(current)}，使用者值 ${show(wanted)}`;
     return `::warning::${message.replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A')}`;
 }
 

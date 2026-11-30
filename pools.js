@@ -41,7 +41,7 @@
         const list = Array.isArray(p.months) ? p.months : (typeof p.since === 'string' ? [p.since] : []);
         return [...new Set(list.filter((m) => typeof m === 'string' && MONTH_RE.test(m)))].sort();
     }
-    function readPools(data, names) {
+    function readPools(data, names, options = {}) {
         const list = data && Array.isArray(data.pools) ? data.pools : [];
         const nameOf = names || (data && data.names) || {};
         const toName = (c) => (ID_RE.test(c) ? String(nameOf[c] || '').trim() : c);
@@ -56,6 +56,7 @@
                     .filter((parts) => parts.length > 0),
                 months: readMonths(p),
                 variant: typeof p.variant === 'string' ? p.variant.trim() : '',
+                ...(options.rawVariant ? { rawVariant: typeof p.variant === 'string' ? p.variant : '' } : {}),
                 rerun: p.rerun === true,
                 ...(typeof p.source === 'string' ? { source: p.source } : {}),
                 label: typeof p.label === 'string' ? p.label.trim() : '',
