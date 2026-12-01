@@ -241,7 +241,8 @@
     {"pool": "祝宴！怪物彈珠新娘 6", "kind": "limited", "months": ["2026-06"], "source": "https://www.monster-strike.com.tw/news/20260601_01.html", "chars": ["c0916", "c0917", "c0918"]},
     {"pool": "怪物彈珠Halloween", "kind": "limited", "months": ["2016-10"], "source": "https://www.monster-strike.com.tw/news/20161020_02.html", "chars": ["c0485", "c0704", "c0548"]},
     {"pool": "怪物彈珠暑假 復刻2015", "kind": "limited", "months": ["2020-08"], "source": "https://www.monster-strike.com.tw/news/20200815_01.html", "chars": ["c0684", "c0599", "c0855"]},
-    {"pool": "繁體中文版12週年紀念特別版 真英雄祭", "kind": "limited", "months": ["2026-05"], "source": "https://www.monster-strike.com.tw/news/20260509_01.html", "chars": ["c0256"]}
+    {"pool": "繁體中文版12週年紀念特別版 真英雄祭", "kind": "limited", "months": ["2026-05"], "source": "https://www.monster-strike.com.tw/news/20260509_01.html", "chars": ["c0256"]},
+    {"pool": "怪物彈珠聖誕節2026", "kind": "limited", "months": ["2026-12"], "source": "https://www.monster-strike.com.tw/news/20261201_03.html", "chars": ["c0986", "c0987", "c0988"]}
   ],
   "names": {
     "c0001": "糸師 凜",
@@ -721,6 +722,9 @@
     "c0930": "白銀御行",
     "c0931": "馮・霍恩海姆",
     "c0932": "奧莉薇・米拉・阿姆斯壯",
-    "c0933": "莉莎・霍克愛＆羅伊・馬斯坦古"
+    "c0933": "莉莎・霍克愛＆羅伊・馬斯坦古",
+    "c0986": "厄莉絲α",
+    "c0987": "莉莉涅薇α",
+    "c0988": "璐璐涅薇α"
   }
 }
