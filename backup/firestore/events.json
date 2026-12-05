@@ -1,6 +1,20 @@
 {
   "events": [
     {
+      "date": "2026-12-04",
+      "endDate": "2026-12-06",
+      "event": "2026-12月 水之遊宴",
+      "source": "https://www.monster-strike.com.tw/news/20261203_02.html",
+      "tag": "honke"
+    },
+    {
+      "date": "2026-12-04",
+      "endDate": "2026-12-06",
+      "event": "2026-12月 真英雄祭",
+      "source": "https://www.monster-strike.com.tw/news/20261203_01.html",
+      "tag": "honke"
+    },
+    {
       "date": "2026-12-02",
       "endDate": "2026-12-18",
       "event": "2026-12月 怪物彈珠聖誕節2026",
@@ -1035,6 +1049,6 @@
     }
   ],
   "updatedAt": {
-    "__timestamp__": "2026-12-01T22:22:37.861Z"
+    "__timestamp__": "2026-12-04T05:02:36.230Z"
   }
 }
