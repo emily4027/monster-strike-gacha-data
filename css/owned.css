@@ -1,0 +1,24 @@
+.page-tabs { flex-wrap: wrap; }
+.owned-main { display: grid; gap: 1rem; }
+.owned-main h2 { font-size: 1.5rem; margin: 0; }
+.owned-main h3 { font-size: 1.15rem; margin: 0; }
+#owned-editor, .owned-section { display: grid; gap: 1rem; min-width: 0; }
+.owned-section[hidden] { display: none; }
+.owned-section label { font-weight: 600; overflow-wrap: anywhere; }
+.owned-section input, .owned-section select { min-width: 0; }
+.owned-row { display: flex; flex-wrap: wrap; align-items: end; gap: .5rem; }
+.owned-row > label, .owned-row > select { flex: 1 1 14rem; min-width: 0; }
+.owned-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+.owned-list { list-style: none; padding: 0; margin: 0; }
+.owned-list > li { padding: .9rem 0; border-top: 1px solid var(--ms-border); overflow-wrap: anywhere; }
+.owned-list > li > * + * { margin-top: .5rem; }
+.owned-section details > summary { font-weight: 600; cursor: pointer; }
+.owned-section p { margin: 0; }
+#owned-error { color: var(--ms-text); border-inline-start: .25rem solid var(--ms-accent); padding: .5rem .75rem; }
+#owned-retry { justify-self: start; }
+@media (max-width: 480px) {
+    .page-tab { padding-inline: .75rem; }
+    .owned-section { padding: .9rem; }
+    form.owned-section, div.owned-section { padding: 0; }
+    .owned-main :is(button, input, select) { min-height: 44px; }
+}
