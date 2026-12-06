@@ -51,6 +51,8 @@
         const editor = $('owned-editor');
         const error = $('owned-error');
         const retry = $('owned-retry');
+        const localNotice = $('owned-local-notice');
+        const resetLocal = $('owned-reset-local');
         const accountSelect = $('account-select');
         const accountName = $('account-name');
         const search = $('unit-name');
@@ -61,6 +63,14 @@
             error.hidden = !message;
         }
 
+        function showLocalNotice(message = '', damaged = false) {
+            localNotice.textContent = message;
+            localNotice.hidden = !message;
+            resetLocal.hidden = !damaged;
+        }
+
+        const showDamagedLocal = () => showLocalNotice('本機清單格式錯誤，未併入', true);
+
         if (!O || !S || !P) {
             showError('無法載入持有角色清單，請重新整理頁面。');
             return;
@@ -69,7 +79,10 @@
         // 延後存取 localStorage，讓瀏覽器封鎖儲存時仍能在畫面上顯示原因。
         const storage = {
             getItem: (key) => root.localStorage.getItem(key),
-            setItem: (key, value) => root.localStorage.setItem(key, value)
+            setItem: (key, value) => root.localStorage.setItem(key, value),
+            removeItem: (key) => root.localStorage.removeItem(key),
+            get length() { return root.localStorage.length; },
+            key: (index) => root.localStorage.key(index)
         };
         const locks = root.navigator.locks;
         const localStore = O.createLocalStore({ storage, locks });
@@ -85,6 +98,8 @@
         let user = null;
         let store = localStore;
         let revision = 0;
+        let openSequence = 0;
+        let pendingSave;
         let busy = false;
         let ready = false;
         let needsRefresh = false;
@@ -190,10 +205,15 @@
             busy = value;
             editor.disabled = busy || !ready;
             retry.disabled = busy;
+            resetLocal.disabled = busy;
         }
 
-        async function save(edit, onSaved) {
+        function save(edit, onSaved) {
             if (busy || !ready) return;
+            pendingSave = saveChanges(edit, onSaved).finally(() => { pendingSave = undefined; });
+        }
+
+        async function saveChanges(edit, onSaved) {
             const activeRevision = revision;
             setBusy(true);
             showError('');
@@ -205,7 +225,10 @@
                 render();
                 if (user) channel?.postMessage(authKey(user.uid));
             } catch (cause) {
-                if (activeRevision === revision) showError('儲存失敗，請再試一次。' + (cause.message ? ' ' + cause.message : ''));
+                if (activeRevision === revision) {
+                    if (cause instanceof O.LocalRosterFormatError) showLocalReadFailure();
+                    else showError('儲存失敗，請再試一次。' + (cause.message ? ' ' + cause.message : ''));
+                }
             } finally {
                 if (activeRevision === revision) {
                     setBusy(false);
@@ -214,16 +237,19 @@
             }
         }
 
-        function downloadBackup(cloud) {
-            const blob = new Blob([JSON.stringify(cloud, null, 2)], { type: 'application/json' });
+        function downloadJson(raw, prefix) {
+            const blob = new Blob([raw], { type: 'application/json' });
             const url = URL.createObjectURL(blob);
             const link = document.createElement('a');
             link.href = url;
-            link.download = 'owned_cloud_backup_' + new Date().toISOString().replace(/[:.]/g, '-') + '.json';
+            link.download = prefix + new Date().toISOString().replace(/[:.]/g, '-') + '.json';
             document.body.append(link);
-            link.click();
-            link.remove();
-            setTimeout(() => URL.revokeObjectURL(url), 1000);
+            try {
+                link.click();
+            } finally {
+                link.remove();
+                setTimeout(() => URL.revokeObjectURL(url), 1000);
+            }
         }
 
         function cloudStore(uid, activeRevision) {
@@ -257,15 +283,41 @@
                 return result;
             });
             return O.createCloudStore({
-                localStore, storage, key: authKey(uid), locks, transact,
+                localStore, storage, key: authKey(uid), uid, locks, transact,
+                async confirmImport() {
+                    checkAuth();
+                    return root.confirm('這台裝置的本機清單已併入另一個帳號，要也併入目前登入的帳號嗎？');
+                },
+                onInvalidLocal() {
+                    checkAuth();
+                    showDamagedLocal();
+                },
                 backup(cloud) {
                     checkAuth();
-                    downloadBackup(cloud);
+                    downloadJson(JSON.stringify(cloud, null, 2), 'owned_cloud_backup_');
                 }
             });
         }
 
+        function showLocalReadFailure() {
+            ready = false;
+            retry.hidden = false;
+            S.setStatus('offline', '本機清單無法使用');
+            showDamagedLocal();
+        }
+
+        function showSignedOutNotice() {
+            showLocalNotice(localStore.hasImported()
+                ? '這是登入前留在這台裝置的本機清單；登入後的變更存在雲端，不在這裡' : '');
+        }
+
         async function openFor(nextUser) {
+            const sequence = ++openSequence;
+            if (pendingSave) {
+                ready = false;
+                await pendingSave;
+                if (sequence !== openSequence) return;
+            }
             const activeRevision = ++revision;
             const wasCloud = !!user;
             user = nextUser;
@@ -274,6 +326,7 @@
             retry.hidden = true;
             setBusy(true);
             showError('');
+            showLocalNotice();
             if (wasCloud || user) {
                 data = O.emptyRoster();
                 accountId = '';
@@ -288,6 +341,7 @@
                 const nextStore = user ? cloudStore(user.uid, activeRevision) : localStore;
                 const loaded = user ? await nextStore.importLocal() : nextStore.read();
                 if (activeRevision !== revision) return;
+                if (!user) showSignedOutNotice();
                 store = nextStore;
                 data = loaded;
                 ready = true;
@@ -295,9 +349,13 @@
                 if (user) channel?.postMessage(authKey(user.uid));
             } catch (cause) {
                 if (activeRevision !== revision) return;
-                retry.hidden = !user;
-                S.setStatus('offline', user ? '雲端清單無法使用' : '本機清單無法使用');
-                showError('讀取或同步清單失敗。' + (cause.message ? ' ' + cause.message : ''));
+                if (cause instanceof O.LocalRosterFormatError) {
+                    showLocalReadFailure();
+                } else {
+                    retry.hidden = false;
+                    S.setStatus('offline', user ? '雲端清單無法使用' : '本機清單無法使用');
+                    showError('讀取或同步清單失敗。' + (cause.message ? ' ' + cause.message : ''));
+                }
             } finally {
                 if (activeRevision === revision) {
                     setBusy(false);
@@ -319,13 +377,21 @@
             const previous = data;
             try {
                 const next = await store.read();
-                if (activeRevision === revision && sequence === refreshSequence && !busy && data === previous
-                    && JSON.stringify(previous) !== JSON.stringify(next)) {
-                    data = next;
-                    render();
+                if (activeRevision === revision && sequence === refreshSequence && !busy && data === previous) {
+                    if (!user) showSignedOutNotice();
+                    if (JSON.stringify(previous) !== JSON.stringify(next)) {
+                        data = next;
+                        render();
+                    }
                 }
             } catch (cause) {
-                if (activeRevision === revision && data === previous) showError('重新讀取清單失敗。' + (cause.message ? ' ' + cause.message : ''));
+                if (activeRevision !== revision || sequence !== refreshSequence || busy || data !== previous) return;
+                if (cause instanceof O.LocalRosterFormatError) {
+                    showLocalReadFailure();
+                    setBusy(false);
+                } else {
+                    showError('重新讀取清單失敗。' + (cause.message ? ' ' + cause.message : ''));
+                }
             }
         }
 
@@ -375,6 +441,20 @@
             });
         });
         retry.addEventListener('click', () => openFor(user));
+        resetLocal.addEventListener('click', async () => {
+            if (busy || resetLocal.hidden) return;
+            const activeRevision = revision;
+            setBusy(true);
+            showError('');
+            try {
+                await localStore.resetCorrupt((raw) => downloadJson(raw, 'owned_local_raw_'));
+                if (activeRevision === revision) await openFor(user);
+            } catch (cause) {
+                if (activeRevision !== revision) return;
+                setBusy(false);
+                showError('無法重置本機清單，請再試一次。' + (cause.message ? ' ' + cause.message : ''));
+            }
+        });
         if (channel) channel.onmessage = (event) => { if (user && event.data === authKey(user.uid)) refresh(); };
         root.addEventListener('focus', refresh);
         root.addEventListener('storage', (event) => {
