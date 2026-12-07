@@ -17,7 +17,7 @@
 .owned-list > li > * + * { margin-top: .5rem; }
 .owned-section details > summary { font-weight: 600; cursor: pointer; }
 .owned-section p { margin: 0; }
-#owned-error, #owned-local-notice { color: var(--ms-text); border-inline-start: .25rem solid var(--ms-accent); padding: .5rem .75rem; }
+#owned-error, #owned-local-notice, #unit-dialog-error { color: var(--ms-text); border-inline-start: .25rem solid var(--ms-accent); padding: .5rem .75rem; }
 #owned-retry, #owned-reset-local { justify-self: start; }
 #owned-retry[hidden], #owned-reset-local[hidden] { display: none; }
 @media (max-width: 480px) {
