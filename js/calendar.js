@@ -260,11 +260,25 @@
         return sortAccountNames([...new Set(cleanRecords(records).map((r) => r.account.trim()))]);
     }
 
+    // 卡池和紀錄共用比對鍵，同一角色的各形態顯示同一個抽到數量。
+    function poolCharacterCounts(notes, rosterIndex, nameFixes) {
+        const { poolKey, resolveName, characterKey } = typeof module !== 'undefined' && module.exports
+            ? require('../pools.js') : root.CharacterPools;
+        const { charactersInNotes } = typeof module !== 'undefined' && module.exports
+            ? require('./catalog.js') : root.Catalog;
+        const keyOf = (name, fixed = name) => {
+            const fallback = poolKey(fixed);
+            return characterKey?.(rosterIndex, name, fallback) ?? fallback;
+        };
+        const counts = charactersInNotes(notes, (name) => resolveName(nameFixes, name), keyOf);
+        return (name) => counts.get(keyOf(name)) || 0;
+    }
+
     const api = {
         TAGS, TAG_LABELS,
         isValidDate, addDays, daysBetween, addMonths, monthKey, todayString, monthWeeks,
         normalizeEvents, applyEventEdit, compareEvents, eventsInRange, displayName, layoutWeek, formatPeriod,
-        buildAliasMap, summarizePulls, joinedEvents, accountNames
+        buildAliasMap, summarizePulls, joinedEvents, accountNames, poolCharacterCounts
     };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     else root.CalendarCore = api;

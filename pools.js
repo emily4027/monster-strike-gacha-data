@@ -5,6 +5,7 @@
 // 抽卡統計會從 /monster-strike-gacha-data/pools.js 載入這支檔案和 pools.json，
 // 選好活動後把卡池角色列成按鈕。改動函式名稱或 pools.json 格式時，抽卡統計要一起確認。
 // characterKey(index, name, fallback)：用角色編號分組，查不到時沿用原名稱鍵 (預設去掉同名編號與註記)。
+// 名稱修正的來源若是名冊本名，且修正目標在名冊查無對應角色，仍以來源的名冊角色為準；要更改本名應直接編輯名冊。
 // characterNames(index, name)：列出本名、形態名稱、別名供搜尋；查不到時回傳 [name]。
 // =====================================================
 (function (root) {

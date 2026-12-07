@@ -2,6 +2,17 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const C = require('../js/calendar.js');
+const { buildCharacterIndex, readNameFixes } = require('../pools.js');
+
+test('卡池列出同角色的兩個形態時，兩個都顯示同一個抽到數量', () => {
+    const forms = [{ name: '福運之神 惠比壽' }, { name: '招福之神 惠比壽' }];
+    const fixes = readNameFixes({ renames: [{ from: '惠比', to: '惠比壽' }] });
+    const index = buildCharacterIndex({ characters: [{ id: 'c0001', name: '惠比壽', forms }] }, { fixes });
+    const countOf = C.poolCharacterCounts(['福運之神惠比壽-2(同族)*2、惠比、ＡＢＣ、一休', '惠比壽(擊種)、聖德太子'], index, fixes);
+    const pool = { chars: [...forms.map(({ name }) => name), '惠比壽', 'abc', '一休', '聖德太子', '鄭和'] };
+    const counts = pool.chars.map(countOf);
+    assert.deepEqual(counts, [4, 4, 4, 1, 1, 1, 0]);
+});
 
 test('日期：驗證與加減', () => {
     assert.ok(C.isValidDate('2026-02-28'));

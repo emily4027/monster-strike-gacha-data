@@ -2,7 +2,7 @@
 // 解析規則要和果實分配 (parseGachaCharacters、CHARACTER_TAG_RE) 一致
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { buildCharacterIndex, characterKey, poolKey } = require('../pools.js');
+const { buildCharacterIndex, readNameFixes, resolveName } = require('../pools.js');
 const {
     parseGachaCharacters, stripTag, baseNameOf, buildAliasMap, listAccounts,
     buildCatalog, sortCatalog, filterByQuery, differsByOneCjk, findSimilarNames,
@@ -97,15 +97,23 @@ test('圖鑑：本名與形態合成一張卡，合計帳號隻數及最後抽�
     assert.deepEqual(list[0].oldNames, []);
 });
 
-test('行事曆：卡池和紀錄用同一個比對鍵，常駐沿用卡池名稱規則', () => {
-    const keyOf = (name, fixed = name) => characterKey(formIndex, name, poolKey(fixed));
-    const counts = charactersInNotes(['福運之神惠比壽-2(同族)*2、惠比壽、ＡＢＣ、一休', '惠比壽(擊種)、聖德太子'], null, keyOf);
-    assert.equal(counts.get(keyOf('惠比壽')), 4);
-    assert.equal(counts.get(keyOf('福運之神 惠比壽')), 4);
-    assert.equal(counts.get(keyOf('abc')), 1);
-    assert.equal(counts.get(keyOf('一休')), 1);
-    assert.equal(counts.get(keyOf('聖德太子')), 1);
-    assert.equal(counts.has(keyOf('鄭和')), false);
+test('圖鑑：形態與修正舊名合併到名冊角色，查無目標的本名修正沿用名冊', () => {
+    const fixes = readNameFixes({ renames: [
+        { from: '惠比', to: '福運之神惠比壽' },
+        { from: '惠比壽', to: '新惠比壽' },
+        { from: '一休舊稱', to: '一休' }
+    ] });
+    const index = buildCharacterIndex({ characters: [
+        { id: 'c0001', name: '惠比壽', forms: [{ name: '福運之神 惠比壽' }] }
+    ] }, { fixes });
+    const list = buildCatalog([
+        rec({ notes: '惠比*2、福運之神惠比壽、一休舊稱' }),
+        rec({ notes: '惠比壽、一休', account: '梨花' })
+    ], { index, rename: (name) => resolveName(fixes, name) });
+    assert.deepEqual(list.map(({ name, total }) => [name, total]), [['惠比壽', 4], ['一休', 2]]);
+    assert.deepEqual(new Set(list[0].oldNames), new Set(['惠比', '惠比壽']));
+    assert.deepEqual(list[0].accounts.map(({ account, count }) => [account, count]), [['羽入', 3], ['梨花', 1]]);
+    assert.deepEqual(list[1].oldNames, ['一休舊稱']);
 });
 
 test('圖鑑：只看某個帳號、篩選活動類型', () => {

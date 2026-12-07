@@ -14,8 +14,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     const C = window.CalendarCore;
     const S = window.Shared;
-    const { poolKey, poolsForEvent, resolveName, readNameFixes, buildCharacterIndex, characterKey } = window.CharacterPools;
-    const { charactersInNotes } = window.Catalog;
+    const { poolsForEvent, readNameFixes, buildCharacterIndex } = window.CharacterPools;
     const { el } = S;
 
     // =====================================================
@@ -54,7 +53,6 @@ document.addEventListener('DOMContentLoaded', () => {
     let nameFixes = readNameFixes(null);
     let rosterIndex = null;
     let rosterData = null;
-    const poolCharacterKey = (name, fixed = name) => characterKey?.(rosterIndex, name, poolKey(fixed)) ?? poolKey(fixed);
     let elementClass = () => '';   // 角色名稱 → 屬性的 CSS class
     let toastTimer = null;
     let modal = null;
@@ -286,7 +284,7 @@ document.addEventListener('DOMContentLoaded', () => {
             return section;
         }
         const notes = entry ? entry.accounts.flatMap((a) => a.notes) : [];
-        const got = charactersInNotes(notes, (n) => resolveName(nameFixes, n), poolCharacterKey);
+        const countOf = C.poolCharacterCounts(notes, rosterIndex, nameFixes);
 
         found.forEach((p) => {
             const block = el('div', 'pool-block');
@@ -297,7 +295,7 @@ document.addEventListener('DOMContentLoaded', () => {
             block.appendChild(head);
             const chips = el('div', 'pool-chars');
             p.chars.forEach((name) => {
-                const count = got.get(poolCharacterKey(name)) || 0;
+                const count = countOf(name);
                 const chip = el('a', `pool-char ${elementClass(name)}` + (count ? ' got' : ''), count ? `✓ ${name} ×${count}` : name);
                 chip.href = characterLink(name);
                 chip.title = count ? `抽到 ${count} 隻，看角色頁的紀錄` : '看角色頁的紀錄';
