@@ -1,7 +1,16 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { poolKey } = require('../pools.js');
-const { filterUnits, sortUnits, tileSubtitles } = require('../js/owned-view.js');
+const { displayForms, poolKey } = require('../pools.js');
+const { choiceLabels, filterUnits, sortUnits, tileSubtitles } = require('../js/owned-view.js');
+
+test('候選顯示文字相同時加上圖鑑編號，缺編號時用名冊 ID', () => {
+    const first = { id: 'c0001', no: 1234, name: '信', element: '木', forms: [{ form: '進化' }] };
+    const withoutNumber = { ...first, id: 'c0002', no: null };
+    const otherForm = { ...first, id: 'c0003', forms: [{ form: '神化' }] };
+    assert.deepEqual(choiceLabels([first, withoutNumber, otherForm], displayForms),
+        ['信（木・進化／No.1234）', '信（木・進化／c0002）', '信（木・神化）']);
+    assert.deepEqual(choiceLabels([first], displayForms), ['信（木・進化）']);
+});
 
 function row(id, name, { character, names = [], tags = [], createdAt = 0 } = {}) {
     return { unit: { id, name, cid: character?.id ?? null, tags, createdAt }, name, character, names };

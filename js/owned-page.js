@@ -300,11 +300,6 @@
             return node;
         }
 
-        function choiceLabel(row) {
-            const forms = [...new Set(P.displayForms(row).map(({ form }) => form).filter(Boolean))];
-            return row.name + '（' + [row.element || '屬性未知', forms.join('／')].filter(Boolean).join('・') + '）';
-        }
-
         function renderChoices(searchInput = search, select = choice, allowCustom = true, selectedId, currentCid) {
             const name = searchInput.value.trim();
             if (rosterLoading && select === choice) {
@@ -315,7 +310,8 @@
             const before = selectedId ?? select.value;
             const options = [option('', name ? '請選擇版本' : '先輸入角色名稱')];
             if (currentCid) options.push(option('keep', '維持目前對應'));
-            for (const row of matches) options.push(option(row.id, choiceLabel(row)));
+            const labels = V.choiceLabels(matches, P.displayForms);
+            matches.forEach((row, index) => options.push(option(row.id, labels[index])));
             const showCustom = name && allowCustom && (rosterReady || !currentCid);
             if (showCustom) options.push(option('custom', '「' + name + '」（自訂名稱，未對應）'));
             select.replaceChildren(...options);
@@ -390,10 +386,11 @@
             const candidates = linkCandidates(picker, unit, rosterReady);
             const hints = $('unit-link-hints');
             hints.hidden = !candidates.length;
-            hints.replaceChildren(...candidates.map((candidate) => {
+            const labels = V.choiceLabels(candidates, P.displayForms);
+            hints.replaceChildren(...candidates.map((candidate, index) => {
                 const hint = S.el('div', 'owned-actions');
-                hint.append(S.el('span', '', '角色資料庫裡有同名角色：' + candidate.name + '（'
-                    + (candidate.element || '屬性未知') + '）'), button('對應', () => saveLink(candidate), 'ms-btn'));
+                hint.append(S.el('span', '', '角色資料庫裡有同名角色：' + labels[index]),
+                    button('對應', () => saveLink(candidate), 'ms-btn'));
                 return hint;
             }));
         }
@@ -451,7 +448,8 @@
 
         function updateFilterButton() {
             const active = !!(filters.elements.length || filters.status);
-            filterButton.textContent = active ? '篩選（啟用中）' : '篩選';
+            filterButton.textContent = active ? '篩選●' : '篩選';
+            filterButton.setAttribute('aria-label', active ? '篩選（啟用中）' : '篩選');
             filterButton.classList.toggle('is-active', active);
         }
 
@@ -492,6 +490,7 @@
             const active = accounts.filter((account) => account.state === 'owned');
             const trash = accounts.filter((account) => account.state === 'trashed');
             const selected = active.find((account) => account.id === accountId) || active[0];
+            if (!selected) $('account-management').open = true;
             accountId = selected?.id || '';
             const oldName = accountName.defaultValue;
             const accountChanged = renderedAccountId !== accountId;
@@ -893,6 +892,7 @@
         submit('unit-add', async () => {
             const id = newId('u');
             const selectedId = accountId;
+            let saved = false;
             await save((base, now) => O.addUnit(base, selectedId, {
                 ...picker.unitInput(search.value, choice.value), id, now
             }), () => {
@@ -901,9 +901,10 @@
                 showSuccess(added ? '已新增 ' + added.name : '已新增，目前篩選沒有顯示');
                 search.value = '';
                 renderChoices();
-                setAddOpen(false);
+                setAddOpen(true);
+                saved = true;
             });
-            if (addForm.hidden && selectedId === accountId) addToggle.focus();
+            if (saved && selectedId === accountId && !addForm.hidden) search.focus();
         });
         retry.addEventListener('click', () => openFor(user));
         resetLocal.addEventListener('click', async () => {

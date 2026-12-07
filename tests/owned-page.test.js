@@ -238,7 +238,7 @@ async function openPage({
         showModal() { this.open = true; }
         close() { this.open = false; }
         setCustomValidity() {}
-        focus() {}
+        focus() { this.focused = true; }
         click() {
             downloads.push(this.download);
             events.push('下載');
@@ -454,7 +454,7 @@ test('名冊載入前沒有連結按鈕，載入後提示仍要點擊才儲存�
     assert.equal(node('unit-link').hidden, false);
     assert.equal(saves, 0);
     const [hint, link] = node('unit-link-hints').children[0].children;
-    assert.equal(hint.textContent, '角色資料庫裡有同名角色：紫苑（水）');
+    assert.equal(hint.textContent, '角色資料庫裡有同名角色：紫苑（水・獸神化）');
     assert.equal(link.textContent, '對應');
     link.dispatch('click');
     await flush();
@@ -676,7 +676,12 @@ test('對話框開啟後持有清單變得無法讀取時，保留改名輸入�
     assert.match(node('unit-dialog-error').textContent, /目前無法儲存/);
 });
 
-test('空帳號展開新增表單，套用篩選後新增仍算入總數並提示沒有顯示', async () => {
+test('沒有可用帳號時展開管理帳號', async () => {
+    const page = await openPage();
+    assert.equal(page.nodes.get('account-management').open, true);
+});
+
+test('空帳號展開新增表單，篩選時新增仍計數，並清空表單以繼續新增', async () => {
     const data = { accounts: [{ id: 'a_1', state: 'owned' }], units: { a_1: [] } };
     const page = await openPage({
         read: () => data,
@@ -694,12 +699,18 @@ test('空帳號展開新增表單，套用篩選後新增仍算入總數並提�
     node('unit-filter').dispatch('click');
     node('filter-火').checked = true;
     node('filter-form').dispatch('submit');
-    assert.equal(node('unit-filter').textContent, '篩選（啟用中）');
+    assert.equal(node('unit-filter').textContent, '篩選●');
+    assert.equal(node('unit-filter').attributes['aria-label'], '篩選（啟用中）');
     node('unit-name').value = '自訂角色';
     node('unit-name').dispatch('input');
     assert.equal(node('unit-choice').value, 'custom');
     node('unit-add').dispatch('submit');
     await flush();
+    assert.equal(node('unit-add').hidden, false);
+    assert.equal(node('unit-add-toggle').attributes['aria-expanded'], 'true');
+    assert.equal(node('unit-name').value, '');
+    assert.equal(node('unit-choice').value, '');
+    assert.equal(node('unit-name').focused, true);
     assert.equal(node('owned-success').textContent, '已新增，目前篩選沒有顯示');
     assert.equal(node('unit-count').textContent, '顯示 0／總 1 隻');
     const [notice] = page.timers.values();
@@ -714,6 +725,8 @@ test('空帳號展開新增表單，套用篩選後新增仍算入總數並提�
     node('unit-filter').dispatch('click');
     node('filter-reset').dispatch('click');
     node('filter-form').dispatch('submit');
+    assert.equal(node('unit-filter').textContent, '篩選');
+    assert.equal(node('unit-filter').attributes['aria-label'], '篩選');
     assert.equal(node('unit-count').textContent, '顯示 1／總 1 隻');
     assert.equal(node('active-units').children[0].children[0].children[1].textContent, '⚠ 未對應');
 });

@@ -43,7 +43,23 @@
         }));
     }
 
-    const api = { elements, filterUnits, sortUnits, tileSubtitles };
+    function choiceLabels(rows, displayForms) {
+        const counts = new Map();
+        const labels = rows.map((row) => {
+            const forms = [...new Set(displayForms(row).map(({ form }) => form).filter(Boolean))];
+            const details = [row.element || '屬性未知', forms.join('／')].filter(Boolean).join('・');
+            const label = row.name + '（' + details + '）';
+            counts.set(label, (counts.get(label) || 0) + 1);
+            return label;
+        });
+        return labels.map((label, index) => {
+            if (counts.get(label) === 1) return label;
+            const { no, id } = rows[index];
+            return label.slice(0, -1) + '／' + (no == null ? id : 'No.' + no) + '）';
+        });
+    }
+
+    const api = { elements, filterUnits, sortUnits, tileSubtitles, choiceLabels };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     else root.OwnedView = api;
 })(this);
