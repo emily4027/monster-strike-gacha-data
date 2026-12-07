@@ -2,7 +2,7 @@
 
 > 終極目標與方向：見[工具箱 VISION.md](https://github.com/emily4027/monster-strike-toolbox/blob/main/VISION.md)。
 
-[抽卡統計](https://github.com/emily4027/monster-strike-gacha)的附屬工具：維護抽卡統計用的**活動清單**和**卡池**資料，並用月曆和角色總覽檢視自己的抽卡紀錄。
+[抽卡統計](https://github.com/emily4027/monster-strike-toolbox/tree/main/gacha)的附屬工具：維護抽卡統計用的**活動清單**和**卡池**資料，並用月曆和角色總覽檢視自己的抽卡紀錄。
 
 👉 網址：https://emily4027.github.io/monster-strike-gacha-data/
 
@@ -264,14 +264,14 @@ node apply-pools.js pool-items.json pool-report.md   # 會改 pools.json，看�
 
 | 資料 | 位置 | 說明 |
 |------|------|------|
-| 活動清單 | Firestore `shared/events` | 所有人可讀，管理員可以在行事曆編輯（`common.js` 的 `saveEventEdit`）。讀不到時改讀抽卡統計的 `/monster-strike-gacha/events.json` |
+| 活動清單 | Firestore `shared/events` | 所有人可讀，管理員可以在行事曆編輯（`common.js` 的 `saveEventEdit`）。讀不到時改讀抽卡統計的 `/monster-strike-toolbox/gacha/events.json` |
 | 抽卡紀錄（登入） | `artifacts/{appId}/users/{uid}/data/gacha_records` | 只讀。抽卡統計和果實分配有版本檢查的寫入規則，這裡**絕對不寫入** |
 | 抽卡紀錄（未登入） | localStorage `gachaRecords` | 抽卡統計的本機紀錄（同網域共用） |
 | 卡池 | 這個 repo 的 `pools.json` | 用 `cache: 'no-cache'` 讀，避免 GitHub Pages 快取 10 分鐘讀到舊版 |
 | 名稱修正 | Firestore `shared/characters` | 所有人可讀、管理員可寫（見下面） |
 | 管理員名單 | Firestore `admins/{uid}` | 存在即為管理員，和抽卡統計共用 |
 
-活動欄位：`event`（名稱）、`date`（開始日）、`endDate`（選用，結束日）、`tag`、`aliases`（選用，舊名稱）、`source`（選用，爬蟲記錄的公告網址）。格式詳見[抽卡統計的 README](https://github.com/emily4027/monster-strike-gacha#eventsjson-格式)。
+活動欄位：`event`（名稱）、`date`（開始日）、`endDate`（選用，結束日）、`tag`、`aliases`（選用，舊名稱）、`source`（選用，爬蟲記錄的公告網址）。格式詳見[抽卡統計的 README](https://github.com/emily4027/monster-strike-toolbox/tree/main/gacha#eventsjson-格式)。
 
 ### 和抽卡統計、果實分配的關係
 - 抽卡統計從同網域的 `/monster-strike-gacha-data/pools.js` 與 `pools.json` 讀取卡池。`pools.js` 的 `readPools`、`poolsForEvent` 改名或改參數、`pools.json` 改格式時，**抽卡統計要一起改**。讀不到時抽卡統計只是不顯示角色按鈕。
@@ -300,7 +300,7 @@ match /shared/{docId} {
 ```
 
 ### 本地開發
-要在 `Monster-Strike` 這一層資料夾開伺服器，`/monster-strike-gacha/events.json` 的路徑才會和線上一樣。Firebase 登入要用 `localhost`，不要用 `127.0.0.1`。
+要在 `Monster-Strike` 這一層資料夾開伺服器，`/monster-strike-toolbox/gacha/events.json` 的路徑才會和線上一樣。Firebase 登入要用 `localhost`，不要用 `127.0.0.1`。
 
 ```bash
 cd "E:/Computer Science/Github/Monster-Strike"

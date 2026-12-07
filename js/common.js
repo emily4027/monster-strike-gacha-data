@@ -22,7 +22,7 @@
     };
     if (!MS) console.warn('[SHARED] 共用檔 shared.js 沒載入，使用內建的路徑與連結');
     const EVENTS_DOC = PATHS.sharedEvents;                  // 活動清單 (所有人可讀)
-    const EVENTS_FALLBACK_URL = '/monster-strike-gacha/events.json';   // 同網域，讀不到雲端時的備援
+    const EVENTS_FALLBACK_URL = '/monster-strike-toolbox/gacha/events.json';   // 同網域，讀不到雲端時的備援
     const ROSTER_EDITS_DOC = PATHS.sharedRoster;            // 管理員對角色名冊的修改 (所有人可讀、管理員可寫；爬蟲每天寫回 characters.json)
     const NAME_FIXES_DOC = PATHS.sharedCharacters;          // 名稱修正 (所有人可讀、管理員可寫)
     const GACHA_LOCAL_KEY = 'gachaRecords';                 // 抽卡統計的本機紀錄 (同網域共用)

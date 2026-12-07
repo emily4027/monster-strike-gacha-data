@@ -3,7 +3,7 @@
 // 瀏覽器：window.Catalog；Node (測試)：require('./js/catalog.js')
 //
 // 這裡只「讀」抽卡統計的紀錄，絕對不寫入。
-// 解析規則必須和果實分配一致 (monster-strike-fruit-assign/script.js 的
+// 解析規則必須和果實分配一致 (monster-strike-toolbox/fruit-assign/script.js 的
 // parseGachaCharacters、CHARACTER_TAG_RE、baseNameOf)，三邊解析方式不同會對不起來。
 // =====================================================
 (function (root) {

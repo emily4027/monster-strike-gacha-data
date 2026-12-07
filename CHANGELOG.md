@@ -4,6 +4,10 @@
 格式參考 [Keep a Changelog](https://keepachangelog.com/zh-TW/1.1.0/)。
 版本號依 [語意化版本](https://semver.org/lang/zh-TW/)；每次發版打 tag `v<版本>`。
 
+## [1.17.1] - 2026-12-07
+
+- 抽卡統計併入工具箱 repo，連結改為 https://emily4027.github.io/monster-strike-toolbox/gacha/；回滾到上一版 1.17.0。
+
 ## [1.17.0] - 2026-12-07
 
 ### 變更 (Changed)
