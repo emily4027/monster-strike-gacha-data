@@ -1,28 +1,158 @@
 .page-tabs { flex-wrap: wrap; }
-.owned-main { display: grid; gap: 1rem; }
-.owned-main h2 { font-size: 1.5rem; margin: 0; }
-.owned-main h3 { font-size: 1.15rem; margin: 0; }
-#owned-editor, .owned-section { display: grid; gap: 1rem; min-width: 0; }
-.owned-section[hidden] { display: none; }
-.owned-section label { font-weight: 600; overflow-wrap: anywhere; }
-.owned-section input, .owned-section select { min-width: 0; }
+.owned-site-header { flex-direction: row; flex-wrap: wrap; text-align: start; }
+.owned-site-header .ms-auth { margin-top: 0; }
+.owned-site-name { margin: 0 auto 0 0; font-weight: 700; }
+.owned-main { display: flex; flex-direction: column; gap: .875rem; }
+.owned-main [hidden] { display: none; }
+.owned-main h1 { font-size: 1.65rem; margin: 0; }
+.owned-main h3 { font-size: 1.2rem; margin: 0; }
+.owned-main p { margin: 0; }
+.owned-intro p { margin-top: .35rem; color: var(--ms-text-muted); }
+#owned-editor, .owned-section { display: grid; gap: .75rem; min-width: 0; }
+.owned-main fieldset { min-width: 0; }
+.owned-section label, .owned-disclosure label { font-weight: 600; overflow-wrap: anywhere; }
+.owned-account-bar, .owned-toolbar { display: grid; align-items: center; gap: .5rem; }
+.owned-account-bar { grid-template-columns: minmax(0, 16rem) auto auto; justify-content: start; }
+.owned-toolbar { grid-template-columns: minmax(0, 1fr) auto auto; }
+.owned-account-bar > select, .owned-toolbar > :is(input, select) { min-width: 0; text-overflow: ellipsis; }
+.owned-count, .owned-result-count { color: var(--ms-text-muted); font-size: .875rem; }
+.owned-count { white-space: nowrap; }
+.owned-empty { text-align: center; color: var(--ms-text-muted); padding: 1.25rem .5rem; }
 .owned-row { display: flex; flex-wrap: wrap; align-items: end; gap: .5rem; }
-.owned-row > label, .owned-row > select { flex: 1 1 14rem; min-width: 0; }
-.owned-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
-.owned-hint { align-items: center; }
-.owned-dialog { width: min(34rem, calc(100% - 2rem)); color: var(--ms-text); }
-.owned-dialog::backdrop { background: rgb(0 0 0 / .5); }
+.owned-row > label { flex: 1 1 13rem; min-width: 0; }
+.owned-actions { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+.owned-action-end { margin-inline-start: auto; }
+.owned-main :is(button, select, .form-control) { min-height: 44px; }
+.owned-main button { min-width: 44px; }
+.owned-main > button { align-self: start; }
+.owned-panel {
+    background: var(--ms-surface);
+    border: 1px solid var(--ms-border);
+    border-radius: var(--ms-r-md);
+    padding: .75rem;
+}
+.owned-disclosure summary { min-height: 44px; padding-block: .65rem; font-weight: 600; cursor: pointer; }
+.owned-disclosure > :not(summary) { margin-block-start: .5rem; }
+.owned-disclosure { padding-block: 0; }
+.owned-disclosure[open] { padding-block-end: .75rem; }
+.owned-filter-elements { display: flex; flex-wrap: wrap; gap: .5rem; }
+.owned-filter-elements > label {
+    display: flex;
+    align-items: center;
+    gap: .4rem;
+    min-height: 44px;
+    padding-inline: .6rem;
+    border: 1px solid var(--ms-border-strong);
+    border-radius: var(--ms-r-md);
+    cursor: pointer;
+}
+.owned-filter-elements > label:has(input:checked),
+.owned-filter-elements [aria-pressed="true"],
+#unit-filter.is-active { background: var(--ms-accent-soft); border-color: var(--ms-accent); color: var(--ms-text); }
+.owned-filter-elements input { accent-color: var(--ms-accent); }
+#filter-form legend { float: none; font-weight: 600; font-size: 1rem; }
+
+.owned-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+    gap: .375rem;
+    list-style: none;
+    padding: 0;
+    margin: 0;
+}
+.owned-grid > li { display: flex; min-width: 0; }
+.owned-tile {
+    --tile-color: #7e8799;
+    width: 100%;
+    min-height: 5.125rem;
+    padding: .55rem .35rem;
+    display: grid;
+    align-content: center;
+    gap: .25rem;
+    color: var(--ms-text);
+    background: color-mix(in srgb, var(--tile-color) 22%, var(--ms-surface));
+    border: 1px solid color-mix(in srgb, var(--tile-color) 58%, var(--ms-surface));
+    border-radius: var(--ms-r-md);
+    text-align: center;
+    line-height: 1.3;
+}
+.owned-tile[data-element="火"] { --tile-color: #ee6154; }
+.owned-tile[data-element="水"] { --tile-color: #4f99eb; }
+.owned-tile[data-element="木"] { --tile-color: #57aa70; }
+.owned-tile[data-element="光"] { --tile-color: #d8ab37; }
+.owned-tile[data-element="闇"] { --tile-color: #a67ee1; }
+.owned-tile:hover { background: color-mix(in srgb, var(--tile-color) 34%, var(--ms-surface)); }
+.owned-tile:focus-visible { outline: 2px solid var(--ms-text); outline-offset: 2px; }
+.owned-tile-name {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    font-size: .875rem;
+    font-weight: 700;
+}
+.owned-tile-subtitle {
+    color: var(--ms-text-muted);
+    font-size: .75rem;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.owned-dialog {
+    width: min(34rem, calc(100% - 1.5rem));
+    max-height: calc(100dvh - 2rem);
+    overflow: auto;
+    margin: auto;
+    background: var(--ms-surface);
+    color: var(--ms-text);
+}
+.owned-dialog::backdrop { background: rgb(0 0 0 / .62); }
+.owned-dialog-header { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
+.owned-dialog > p, .owned-dialog > section, .owned-dialog > form { margin-top: .75rem; }
+.owned-current-name { font-size: 1.35rem; font-weight: 700; overflow-wrap: anywhere; }
+.owned-unit-info { display: flex; flex-wrap: wrap; gap: .5rem 1.5rem; margin: 0; }
+.owned-unit-info dt { color: var(--ms-text-muted); font-size: .875rem; }
+.owned-unit-info dd { margin: .25rem 0 0; }
 .owned-list { list-style: none; padding: 0; margin: 0; }
-.owned-list > li { padding: .9rem 0; border-top: 1px solid var(--ms-border); overflow-wrap: anywhere; }
-.owned-list > li > * + * { margin-top: .5rem; }
-.owned-section details > summary { font-weight: 600; cursor: pointer; }
-.owned-section p { margin: 0; }
-#owned-error, #owned-local-notice, #unit-dialog-error { color: var(--ms-text); border-inline-start: .25rem solid var(--ms-accent); padding: .5rem .75rem; }
-#owned-retry, #owned-reset-local { justify-self: start; }
-#owned-retry[hidden], #owned-reset-local[hidden] { display: none; }
+.owned-list > li { padding: .5rem 0; border-top: 1px solid var(--ms-border); overflow-wrap: anywhere; }
+.owned-list > li > button { margin-inline-start: auto; }
+.owned-success {
+    position: sticky;
+    top: .5rem;
+    z-index: 2;
+    padding: .5rem .75rem;
+    background: var(--ms-surface);
+    color: var(--ms-text);
+    border: 1px solid var(--ms-border);
+    border-inline-start: .25rem solid var(--ms-success);
+    border-radius: var(--ms-r-md);
+    box-shadow: var(--ms-shadow-sm);
+    overflow-wrap: anywhere;
+}
+/* 保持即時訊息區在輔助科技的可及範圍內，空白時不占空間。 */
+.owned-success:empty { height: 0; padding: 0; border: 0; margin-block-end: -.875rem; }
+#owned-error, #owned-local-notice, #unit-dialog-error {
+    border-inline-start: .25rem solid var(--ms-accent);
+    padding: .5rem .75rem;
+    overflow-wrap: anywhere;
+}
+@media (max-width: 767.98px) {
+    .ms-shell { padding-bottom: calc(var(--ms-sp-6) + var(--ms-dock-h) + env(safe-area-inset-bottom)); }
+    .ms-header button, .ms-float :is(button, a) { min-height: 44px; }
+}
 @media (max-width: 480px) {
-    .page-tab { padding-inline: .75rem; }
-    .owned-section { padding: .9rem; }
-    form.owned-section, div.owned-section { padding: 0; }
-    .owned-main :is(button, input, select) { min-height: 44px; }
+    .ms-shell { padding-inline: .625rem; }
+    .page-tab { padding-inline: .75rem; min-height: 44px; }
+    .owned-account-bar { grid-template-columns: minmax(0, 1fr) auto auto; }
+    .owned-toolbar { grid-template-columns: minmax(0, 1fr) auto minmax(6.5rem, 40%); }
+    .owned-toolbar, .owned-account-bar { gap: .375rem; font-size: .875rem; }
+    .owned-toolbar :is(input, select, button), .owned-account-bar :is(select, button) { font-size: inherit; }
+    .owned-toolbar button, .owned-account-bar button { padding-inline: .55rem; }
+    .owned-toolbar select { padding-inline: .45rem 1.45rem; background-position: right .35rem center; }
+}
+@media (max-width: 359px) {
+    .owned-toolbar { grid-template-columns: minmax(0, 1fr) auto; }
+    #unit-sort { grid-column: 1 / -1; }
 }

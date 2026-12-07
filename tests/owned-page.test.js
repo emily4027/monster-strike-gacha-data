@@ -84,7 +84,7 @@ test('連結預設只寫名冊編號，可選擇同時改成名冊名稱', () =>
     assert.deepEqual(linkOwnedUnit(ownedApi, data, 'a_1', withSource, picked, true, 2).units.a_1[0],
         { ...withSource, name: '紫苑', cid: 'c0002', updatedAt: 2 });
     assert.throws(() => linkOwnedUnit(ownedApi, linked, 'a_1', withSource, picked, false, 2), /已在其他工具變更/);
-    assert.throws(() => linkOwnedUnit(ownedApi, data, 'a_1', withSource, { cid: null }, false, 2), /無法連結/);
+    assert.throws(() => linkOwnedUnit(ownedApi, data, 'a_1', withSource, { cid: null }, false, 2), /無法對應/);
 });
 
 test('同名、同來源修正名、無抽卡來源的改名都不詢問同步', () => {
@@ -204,18 +204,21 @@ test('雲端在交易讀取階段準備改名，提交時遞增版本並合併�
 });
 
 const pageScript = readFileSync(require.resolve('../js/owned-page.js'), 'utf8');
+const viewScript = readFileSync(require.resolve('../js/owned-view.js'), 'utf8');
 const pageHtml = readFileSync(require.resolve('../owned.html'), 'utf8');
 const flush = () => new Promise(setImmediate);
 const rosterData = () => ({ accounts: [], units: {} });
 
 async function openPage({
     read = rosterData, save, update, importLocal = rosterData, hasImported = () => false,
-    loadRoster = async () => ({ data: roster }), notes, localStorage = drawStorage({})
+    loadRoster = async () => ({ data: roster }), notes, localStorage = drawStorage({}), mutations
 } = {}) {
     const downloads = [];
     const events = [];
     const nodes = new Map();
     const windowListeners = new Map();
+    const timers = new Map();
+    let timerId = 0;
     class LocalRosterFormatError extends Error {}
     class Element {
         constructor(hidden = false) {
@@ -223,7 +226,11 @@ async function openPage({
             this.value = '';
             this.hidden = hidden;
             this.children = [];
+            this.dataset = {};
+            this.attributes = {};
+            this.classList = { toggle() {} };
         }
+        setAttribute(name, value) { this.attributes[name] = value; }
         addEventListener(name, listener) { this.listeners.set(name, listener); }
         replaceChildren(...nodes) { this.children = nodes; this.value = nodes[0]?.value ?? ''; }
         append(...nodes) { this.children.push(...nodes); }
@@ -256,6 +263,7 @@ async function openPage({
             ordered: (accounts) => accounts,
             makeId: (prefix, token) => prefix + '_' + token,
             addAccount: (data) => data,
+            ...mutations,
             createLocalStore: ({ storage }) => ({
                 read: () => read(stored, LocalRosterFormatError),
                 save,
@@ -298,17 +306,23 @@ async function openPage({
             createObjectURL(blob) { downloads.push(blob); return 'blob:owned'; },
             revokeObjectURL() {}
         },
-        setTimeout() {},
+        setTimeout(callback, delay) {
+            timers.set(++timerId, { callback, delay });
+            return timerId;
+        },
+        clearTimeout(id) { timers.delete(id); },
         confirm(message) {
             events.push(message);
             return false;
         }
     };
-    vm.runInNewContext(pageScript, context);
+    vm.createContext(context);
+    vm.runInContext(viewScript, context);
+    vm.runInContext(pageScript, context);
     start();
     await flush();
     return {
-        downloads, events, nodes, raw,
+        downloads, events, nodes, raw, timers,
         focus: () => windowListeners.get('focus')(),
         auth(user) {
             auth.currentUser = user;
@@ -336,10 +350,10 @@ test('登入等正在進行的本機儲存完成後才匯入', async () => {
     page.nodes.get('account-add').dispatch('submit');
     const signIn = page.auth({ uid: 'first' });
     await flush();
-    assert.equal(page.events.includes('正在讀取雲端清單…'), false);
+    assert.equal(page.events.includes('正在讀取雲端角色資料…'), false);
     finishSave();
     await signIn;
-    assert.equal(page.events.at(-1), '雲端清單');
+    assert.equal(page.events.at(-1), '已同步雲端');
 });
 
 test('跨帳號的確認傳到頁面，登出後提示登入前的本機清單', async () => {
@@ -351,10 +365,10 @@ test('跨帳號的確認傳到頁面，登出後提示登入前的本機清單',
         }
     });
     const notice = page.nodes.get('owned-local-notice');
-    const signedOutMessage = '這是登入前留在這台裝置的本機清單；登入後的變更存在雲端，不在這裡';
+    const signedOutMessage = '這裡顯示登入前留在這台裝置的角色資料。登入後的變更存在雲端。';
     assert.equal(notice.textContent, signedOutMessage);
     await page.auth({ uid: 'second' });
-    assert.ok(page.events.includes('這台裝置的本機清單已併入另一個帳號，要也併入目前登入的帳號嗎？'));
+    assert.ok(page.events.includes('這台裝置上的角色資料已併入另一個登入帳號。也要併入目前登入的帳號嗎？'));
     assert.equal(notice.hidden, true);
     await page.auth(null);
     assert.equal(notice.hidden, false);
@@ -373,7 +387,7 @@ test('未登入本機清單損毀時可重試，下載原字串後重置並恢�
     const notice = page.nodes.get('owned-local-notice');
     assert.equal(retry.hidden, false);
     assert.equal(reset.hidden, false);
-    assert.equal(notice.textContent, '本機清單格式錯誤，未併入');
+    assert.equal(notice.textContent, '這台裝置上的角色資料格式錯誤，未併入雲端。');
     assert.equal(page.nodes.get('owned-editor').disabled, true);
     await retry.dispatch('click');
     assert.equal(reset.hidden, false);
@@ -397,17 +411,24 @@ test('登入時本機損毀的提示與重置仍可見，雲端清單可編輯',
     });
     assert.equal(page.nodes.get('owned-reset-local').hidden, true);
     await page.auth({ uid: 'first' });
-    assert.equal(page.events.at(-1), '雲端清單');
-    assert.equal(page.nodes.get('owned-local-notice').textContent, '本機清單格式錯誤，未併入');
+    assert.equal(page.events.at(-1), '已同步雲端');
+    assert.equal(page.nodes.get('owned-local-notice').textContent, '這台裝置上的角色資料格式錯誤，未併入雲端。');
     assert.equal(page.nodes.get('owned-reset-local').hidden, false);
     assert.equal(page.nodes.get('owned-editor').disabled, false);
 });
 
-function rowButton(row, label) {
-    for (const group of row.children) {
-        const match = group.children.find((node) => node.tag === 'button' && node.textContent === label);
-        if (match) return match;
-    }
+test('雲端角色資料損毀時用頁面用語提示，並保留重試', async () => {
+    const page = await openPage({
+        importLocal() { throw new Error('雲端持有清單格式錯誤'); }
+    });
+    await page.auth({ uid: 'first' });
+    assert.equal(page.nodes.get('owned-error').textContent, '讀取或同步我的角色失敗。 雲端角色資料格式錯誤');
+    assert.equal(page.nodes.get('owned-retry').hidden, false);
+});
+
+function openDetail(page, action, index = 0) {
+    page.nodes.get('active-units').children[index].children[0].dispatch('click');
+    if (action) page.nodes.get(action).dispatch('click');
 }
 
 test('名冊載入前沒有連結按鈕，載入後提示仍要點擊才儲存，垃圾桶只有還原', async () => {
@@ -421,15 +442,21 @@ test('名冊載入前沒有連結按鈕，載入後提示仍要點擊才儲存�
         update(edit) { saves++; saved = edit(data); return saved; },
         loadRoster: () => new Promise((resolve) => { load = resolve; })
     });
-    const row = () => page.nodes.get('active-units').children[0];
-    assert.equal(rowButton(row(), '連到名冊'), undefined);
-    assert.equal(rowButton(row(), '連結'), undefined);
-    assert.ok(rowButton(row(), '改名'));
+    const node = (id) => page.nodes.get(id);
+    openDetail(page);
+    assert.equal(node('unit-link').hidden, true);
+    assert.equal(node('unit-link-hints').hidden, true);
+    assert.equal(node('unit-rename').disabled, true);
+    assert.equal(node('unit-dialog-title').textContent, '角色詳情');
+    assert.equal(node('unit-detail-source').textContent, '無抽卡來源');
     load({ data: roster });
     await flush();
-    assert.ok(rowButton(row(), '連到名冊'));
+    assert.equal(node('unit-link').hidden, false);
     assert.equal(saves, 0);
-    rowButton(row(), '連結').dispatch('click');
+    const [hint, link] = node('unit-link-hints').children[0].children;
+    assert.equal(hint.textContent, '角色資料庫裡有同名角色：紫苑（水）');
+    assert.equal(link.textContent, '對應');
+    link.dispatch('click');
     await flush();
     assert.equal(saves, 1);
     assert.equal(saved.units.a_1[0].cid, 'c0001');
@@ -443,7 +470,7 @@ test('手動連結對話框預設保留名字，勾選後可套用名冊本名',
     let saved;
     const page = await openPage({ read: () => data, update(edit) { saved = edit(data); return saved; } });
     const node = (id) => page.nodes.get(id);
-    rowButton(node('active-units').children[0], '連到名冊').dispatch('click');
+    openDetail(page, 'unit-link');
     assert.equal(node('unit-dialog').open, true);
     assert.equal(node('unit-roster-name').checked, false);
     assert.equal(saved, undefined);
@@ -461,7 +488,7 @@ test('改名對話框可取消，也可只改持有角色並保留抽卡來源',
     const page = await openPage({ read: () => data, update(edit) { saved = edit(data); return saved; } });
     const node = (id) => page.nodes.get(id);
     function editName() {
-        rowButton(node('active-units').children[0], '改名').dispatch('click');
+        openDetail(page, 'unit-rename');
         assert.equal(node('unit-edit-choice').value, 'keep');
         node('unit-edit-name').value = '新名稱';
         node('unit-edit-name').dispatch('input');
@@ -496,10 +523,10 @@ for (const rosterReady of [true, false]) {
             update(edit) { saved = edit(data); return saved; }
         });
         const node = (id) => page.nodes.get(id);
-        rowButton(node('active-units').children[0], '改名').dispatch('click');
+        openDetail(page, 'unit-rename');
         const select = node('unit-edit-choice');
         assert.equal(select.value, 'keep');
-        assert.equal(select.children.find(({ value }) => value === 'keep').textContent, '維持目前連結（c9999）');
+        assert.equal(select.children.find(({ value }) => value === 'keep').textContent, '維持目前對應');
         assert.equal(select.children.some(({ value }) => value === 'custom'), rosterReady);
         assert.equal(select.children.some(({ value }) => value === 'c0001'), rosterReady);
         if (!rosterReady) {
@@ -519,12 +546,11 @@ test('未連結角色改名時，只有一個完全相符的版本才預選名�
     const data = ownedData(unit);
     data.units.a_1.push({ ...unit, id: 'u_2', name: '紫苑' });
     const page = await openPage({ read: () => data });
-    const [single, multiple] = page.nodes.get('active-units').children;
     const select = page.nodes.get('unit-edit-choice');
-    rowButton(single, '改名').dispatch('click');
+    openDetail(page, 'unit-rename');
     assert.equal(select.value, 'c0001');
     page.nodes.get('unit-edit-cancel').dispatch('click');
-    rowButton(multiple, '改名').dispatch('click');
+    openDetail(page, 'unit-rename', 1);
     assert.equal(select.value, 'custom');
 });
 
@@ -557,7 +583,7 @@ for (const linking of [false, true]) {
         };
         function submitName(page) {
             const node = (id) => page.nodes.get(id);
-            rowButton(node('active-units').children[0], linking ? '連到名冊' : '改名').dispatch('click');
+            openDetail(page, linking ? 'unit-link' : 'unit-rename');
             node('unit-edit-choice').value = 'c0001';
             node('unit-roster-name').checked = linking;
             node('unit-edit').dispatch('submit');
@@ -601,7 +627,7 @@ test('送出改名或連結遇到其他儲存時，對話框保留並顯示錯�
         update(edit) { saved = edit(data); return saved; }
     });
     const node = (id) => page.nodes.get(id);
-    rowButton(node('active-units').children[0], '連到名冊').dispatch('click');
+    openDetail(page, 'unit-link');
     node('unit-edit-choice').value = 'c0001';
     node('account-add').dispatch('submit');
     node('unit-edit').dispatch('submit');
@@ -612,7 +638,7 @@ test('送出改名或連結遇到其他儲存時，對話框保留並顯示錯�
     await flush();
     node('unit-edit-cancel').dispatch('click');
 
-    rowButton(node('active-units').children[0], '改名').dispatch('click');
+    openDetail(page, 'unit-rename');
     node('unit-edit-name').value = '新名稱';
     node('unit-edit-name').dispatch('input');
     node('unit-edit').dispatch('submit');
@@ -639,7 +665,7 @@ test('對話框開啟後持有清單變得無法讀取時，保留改名輸入�
         update() { assert.fail('持有清單未就緒時不得寫入'); }
     });
     const node = (id) => page.nodes.get(id);
-    rowButton(node('active-units').children[0], '改名').dispatch('click');
+    openDetail(page, 'unit-rename');
     node('unit-edit-name').value = '新名稱';
     node('unit-edit-name').dispatch('input');
     damaged = true;
@@ -648,4 +674,84 @@ test('對話框開啟後持有清單變得無法讀取時，保留改名輸入�
     assert.equal(node('unit-dialog').open, true);
     assert.equal(node('unit-edit-name').value, '新名稱');
     assert.match(node('unit-dialog-error').textContent, /目前無法儲存/);
+});
+
+test('空帳號展開新增表單，套用篩選後新增仍算入總數並提示沒有顯示', async () => {
+    const data = { accounts: [{ id: 'a_1', state: 'owned' }], units: { a_1: [] } };
+    const page = await openPage({
+        read: () => data,
+        save: (_, next) => next,
+        mutations: {
+            addUnit(base, accountId, added) {
+                return { ...base, units: { [accountId]: [{ ...unit, ...added, tags: [], createdAt: added.now }] } };
+            }
+        }
+    });
+    const node = (id) => page.nodes.get(id);
+    assert.equal(node('unit-add').hidden, false);
+    assert.equal(node('account-management').open, undefined);
+
+    node('unit-filter').dispatch('click');
+    node('filter-火').checked = true;
+    node('filter-form').dispatch('submit');
+    assert.equal(node('unit-filter').textContent, '篩選（啟用中）');
+    node('unit-name').value = '自訂角色';
+    node('unit-name').dispatch('input');
+    assert.equal(node('unit-choice').value, 'custom');
+    node('unit-add').dispatch('submit');
+    await flush();
+    assert.equal(node('owned-success').textContent, '已新增，目前篩選沒有顯示');
+    assert.equal(node('unit-count').textContent, '顯示 0／總 1 隻');
+    const [notice] = page.timers.values();
+    assert.equal(notice.delay, 3000);
+    notice.callback();
+    assert.equal(node('owned-success').textContent, '');
+
+    node('unit-filter').dispatch('click');
+    node('filter-reset').dispatch('click');
+    node('filter-cancel').dispatch('click');
+    assert.equal(node('unit-count').textContent, '顯示 0／總 1 隻');
+    node('unit-filter').dispatch('click');
+    node('filter-reset').dispatch('click');
+    node('filter-form').dispatch('submit');
+    assert.equal(node('unit-count').textContent, '顯示 1／總 1 隻');
+    assert.equal(node('active-units').children[0].children[0].children[1].textContent, '⚠ 未對應');
+});
+
+test('詳情可儲存註記、移到角色垃圾桶並還原，每次成功回到格子並提示', async () => {
+    const change = (base, accountId, id, fields) => ({
+        ...base, units: { [accountId]: base.units[accountId].map((row) => row.id === id ? { ...row, ...fields } : row) }
+    });
+    const page = await openPage({
+        read: () => ownedData(sourced),
+        save: (_, next) => next,
+        mutations: {
+            setUnitTags: (data, account, id, tags) => change(data, account, id, { tags }),
+            trashUnit: (data, account, id) => change(data, account, id, { state: 'trashed' }),
+            restoreUnit: (data, account, id) => change(data, account, id, { state: 'owned' })
+        }
+    });
+    const node = (id) => page.nodes.get(id);
+    openDetail(page);
+    assert.equal(node('unit-detail-element').textContent, '水');
+    assert.equal(node('unit-detail-source').textContent, '抽卡取得');
+    assert.equal(node('unit-link').hidden, true);
+    node('unit-tags').value = '戰型、同族';
+    node('unit-tags').dispatch('input');
+    node('unit-tags-form').dispatch('submit');
+    await flush();
+    assert.equal(node('unit-dialog').open, false);
+    assert.match(node('owned-success').textContent, /已儲存/);
+    assert.equal(node('active-units').children[0].children[0].children[1].textContent, '戰型');
+
+    openDetail(page, 'unit-trash');
+    await flush();
+    assert.equal(node('active-units').children.length, 0);
+    assert.equal(node('unit-bin-label').textContent, '角色垃圾桶（1）');
+    assert.match(node('owned-success').textContent, /已移到垃圾桶/);
+    node('trashed-units').children[0].children.find(({ tag }) => tag === 'button').dispatch('click');
+    await flush();
+    assert.equal(node('active-units').children.length, 1);
+    assert.equal(node('unit-bin-label').textContent, '角色垃圾桶（0）');
+    assert.equal(node('owned-success').textContent, '已還原 來源');
 });

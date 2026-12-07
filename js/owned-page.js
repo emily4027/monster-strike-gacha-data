@@ -3,6 +3,16 @@
 
     const DRAW_RECORDS_KEY = 'gachaRecords';
     const DRAW_UNSYNCED_KEY = 'unsynced';
+    const ownedErrorLabels = new Map([
+        ['名冊編號無效', '角色資料庫編號無效'],
+        ['本機清單格式錯誤', '這台裝置上的角色資料格式錯誤'],
+        ['雲端持有清單格式錯誤', '雲端角色資料格式錯誤']
+    ]);
+
+    function errorDetail(cause) {
+        const message = cause?.message;
+        return message ? ' ' + (ownedErrorLabels.get(message) ?? message) : '';
+    }
 
     function createCharacterPicker(pools, roster, fixes) {
         const entries = (roster?.characters || []).filter((row) => row.id && row.name).map((row) => {
@@ -35,7 +45,7 @@
         function unitInput(name, choice, unit, rosterReady = true) {
             if (choice === 'keep' && unit?.cid) return { name, cid: unit.cid };
             if (!rosterReady && (choice !== 'custom' || unit?.cid)) {
-                throw new Error('名冊暫時無法讀取，只能維持原有的連結狀態。');
+                throw new Error('角色資料庫暫時無法讀取，只能維持原有的對應狀態。');
             }
             if (choice === 'custom') return { name, cid: null };
             const entry = byId.get(choice);
@@ -50,7 +60,16 @@
             return shown === entry.row.name ? unit.name : shown;
         }
 
-        return { choices, exactMatches, unitInput, display };
+        function character(unit) {
+            return byId.get(unit.cid)?.row;
+        }
+
+        function names(unit) {
+            const entry = byId.get(unit.cid);
+            return entry ? pools.characterNames(entry.index, entry.row.name) : [];
+        }
+
+        return { choices, exactMatches, unitInput, display, character, names };
     }
 
     function linkCandidates(picker, unit, rosterReady) {
@@ -70,7 +89,7 @@
 
     function linkOwnedUnit(O, data, accountId, unit, picked, useRosterName, now) {
         const latest = currentOwnedUnit(data, accountId, unit);
-        if (latest.cid !== null || !picked.cid) throw new Error('無法連結這隻角色。');
+        if (latest.cid !== null || !picked.cid) throw new Error('無法對應這隻角色。');
         return O.renameUnit(data, accountId, unit.id, { name: useRosterName ? picked.name : latest.name, cid: picked.cid, now });
     }
 
@@ -149,7 +168,7 @@
                             else storage.setItem(DRAW_UNSYNCED_KEY, unsynced);
                         }
                     } catch (rollbackError) {
-                        throw new Error('持有清單寫入失敗，也無法完整還原本機抽卡紀錄：' + rollbackError.message, { cause: error });
+                        throw new Error('我的角色儲存失敗，也無法完整還原本機抽卡紀錄：' + rollbackError.message, { cause: error });
                     }
                     throw error;
                 }
@@ -180,17 +199,28 @@
         const O = root.MSOwned;
         const S = root.Shared;
         const P = root.CharacterPools;
+        const V = root.OwnedView;
         const $ = (id) => document.getElementById(id);
         const editor = $('owned-editor');
         const error = $('owned-error');
         const retry = $('owned-retry');
         const localNotice = $('owned-local-notice');
         const resetLocal = $('owned-reset-local');
+        const success = $('owned-success');
         const accountSelect = $('account-select');
         const accountName = $('account-name');
         const search = $('unit-name');
         const choice = $('unit-choice');
+        const addForm = $('unit-add');
+        const addToggle = $('unit-add-toggle');
+        const unitSearch = $('unit-search');
+        const unitSort = $('unit-sort');
+        const filterDialog = $('filter-dialog');
+        const filterButton = $('unit-filter');
+        const filterStatus = $('filter-status');
         const unitDialog = $('unit-dialog');
+        const unitDetail = $('unit-detail');
+        const unitTags = $('unit-tags');
         const unitDialogError = $('unit-dialog-error');
         const editSearch = $('unit-edit-name');
         const editChoice = $('unit-edit-choice');
@@ -209,12 +239,13 @@
             resetLocal.hidden = !damaged;
         }
 
-        const showDamagedLocal = () => showLocalNotice('本機清單格式錯誤，未併入', true);
+        const showDamagedLocal = () => showLocalNotice('這台裝置上的角色資料格式錯誤，未併入雲端。', true);
 
-        if (!O || !S || !P) {
-            showError('無法載入持有角色清單，請重新整理頁面。');
+        if (!O || !S || !P || !V) {
+            showError('無法載入我的角色，請重新整理頁面。');
             return;
         }
+        const filterElements = V.elements.map((element) => $(`filter-${element}`));
 
         // 延後存取 localStorage，讓瀏覽器封鎖儲存時仍能在畫面上顯示原因。
         const storage = {
@@ -246,6 +277,15 @@
         let ready = false;
         let needsRefresh = false;
         let unitEdit;
+        let noticeTimer;
+        let filters = { elements: [], status: '' };
+        let lastOwnedCount;
+
+        function showSuccess(message = '') {
+            clearTimeout(noticeTimer);
+            success.textContent = message;
+            if (message) noticeTimer = setTimeout(() => { success.textContent = ''; }, 3000);
+        }
 
         function button(text, action, className = 'ms-btn ms-btn-ghost') {
             const node = S.el('button', className, text);
@@ -261,23 +301,23 @@
         }
 
         function choiceLabel(row) {
-            const details = [row.id, row.kind, row.element].filter(Boolean).join('・');
-            return row.name + '（' + details + '）';
+            const forms = [...new Set(P.displayForms(row).map(({ form }) => form).filter(Boolean))];
+            return row.name + '（' + [row.element || '屬性未知', forms.join('／')].filter(Boolean).join('・') + '）';
         }
 
         function renderChoices(searchInput = search, select = choice, allowCustom = true, selectedId, currentCid) {
             const name = searchInput.value.trim();
             if (rosterLoading && select === choice) {
-                select.replaceChildren(option('', '正在讀取角色名冊…'));
+                select.replaceChildren(option('', '正在讀取角色資料庫…'));
                 return;
             }
             const matches = picker.choices(name, selectedId);
             const before = selectedId ?? select.value;
             const options = [option('', name ? '請選擇版本' : '先輸入角色名稱')];
-            if (currentCid) options.push(option('keep', '維持目前連結（' + currentCid + '）'));
+            if (currentCid) options.push(option('keep', '維持目前對應'));
             for (const row of matches) options.push(option(row.id, choiceLabel(row)));
             const showCustom = name && allowCustom && (rosterReady || !currentCid);
-            if (showCustom) options.push(option('custom', '「' + name + '」（自訂名稱，無名冊編號）'));
+            if (showCustom) options.push(option('custom', '「' + name + '」（自訂名稱，未對應）'));
             select.replaceChildren(...options);
             if (options.some((entry) => before && entry.value === before)) select.value = before;
             else if (currentCid) select.value = 'keep';
@@ -290,20 +330,21 @@
         }
 
         function canSaveUnitDialog() {
-            showUnitDialogError(busy ? '正在儲存或讀取清單，請稍後再試。'
-                : !ready ? '持有清單目前無法儲存。' : '');
+            showUnitDialogError(busy ? '正在儲存或讀取我的角色，請稍後再試。'
+                : !ready ? '目前無法儲存我的角色。' : '');
             return !busy && ready;
         }
 
-        function openUnitDialog(unit, selectedId, linking) {
+        function showUnitEdit(linking) {
             if (busy || !ready || rosterLoading || (linking && !rosterReady)) return;
-            unitEdit = { unit, selectedId, linking };
-            $('unit-dialog-title').textContent = linking ? '連到名冊' : '改名';
-            $('unit-dialog-current').textContent = '目前名稱　' + unit.name;
-            $('unit-edit-name-label').textContent = linking ? '搜尋名冊角色' : '新名字';
-            $('unit-edit-submit').textContent = linking ? '確認連結' : '確認改名';
+            const { unit } = unitEdit;
+            unitEdit.linking = linking;
+            $('unit-dialog-title').textContent = linking ? '對應角色資料庫' : '改名';
+            $('unit-edit-name-label').textContent = linking ? '搜尋角色資料庫' : '新名字';
+            $('unit-edit-submit').textContent = linking ? '確認對應' : '確認改名';
             $('unit-roster-name-label').hidden = !linking;
             useRosterName.checked = false;
+            unitDetail.hidden = true;
             editForm.hidden = false;
             drawChoices.hidden = true;
             showUnitDialogError();
@@ -317,11 +358,20 @@
                 const selected = unit.cid ? 'keep' : exact.length === 1 ? exact[0].id : 'custom';
                 renderChoices(editSearch, editChoice, true, selected, unit.cid);
             }
-            unitDialog.showModal();
+            editSearch.focus();
         }
 
-        function linkUnit(unit, selectedId, picked) {
-            save((base, now) => linkOwnedUnit(O, base, selectedId, unit, picked, false, now), undefined, { update: true });
+        function finishUnitEdit(message) {
+            unitDialog.close();
+            showSuccess(message);
+        }
+
+        function saveLink(candidate) {
+            if (!canSaveUnitDialog()) return;
+            const { unit, selectedId } = unitEdit;
+            const picked = picker.unitInput(unit.name, candidate.id);
+            save((base, now) => linkOwnedUnit(O, base, selectedId, unit, picked, false, now),
+                () => finishUnitEdit('已對應 ' + unit.name), { update: true, dialog: true });
         }
 
         function renameUnit(syncDraw) {
@@ -330,58 +380,111 @@
             const rewriteDraw = syncDraw
                 ? (records) => renameDrawRecord(records, unit.from, picked.name, renameName, root.GachaNotes)
                 : undefined;
-            unitDialog.close();
             save((base, now) => editOwnedUnit(O, base, selectedId, unit, { ...picked, syncDraw, renameName, now }),
-                undefined, { update: true, rewriteDraw });
+                () => finishUnitEdit('已儲存 ' + picked.name), { update: true, rewriteDraw, dialog: true });
         }
 
-        function renderUnit(unit, selectedId, mode) {
-            const row = S.el('li');
-            row.append(S.el('strong', '', picker.display(unit, mode)));
-            if (unit.state === 'trashed') {
-                if (unit.tags.length) row.append(S.el('p', '', '註記　' + unit.tags.join('、')));
-                row.append(button('還原', () => save((base, now) => O.restoreUnit(base, selectedId, unit.id, now))));
-                return row;
-            }
-
-            const form = S.el('form', 'owned-row');
-            const label = S.el('label', '', '註記（用逗號分隔）');
-            const input = S.el('input', 'form-control');
-            input.value = draftTags.get(unit.id) ?? unit.tags.join('、');
-            input.addEventListener('input', () => draftTags.set(unit.id, input.value));
-            label.append(input);
-            const submit = S.el('button', 'ms-btn ms-btn-ghost', '儲存註記');
-            submit.type = 'submit';
-            form.append(label, submit);
-            form.addEventListener('submit', (event) => {
-                event.preventDefault();
-                const tags = input.value.split(/[,，、]/);
-                save((base, now) => O.setUnitTags(base, selectedId, unit.id, tags, now),
-                    () => draftTags.delete(unit.id));
-            });
-            const actions = S.el('div', 'owned-actions');
-            const rename = button('改名', () => openUnitDialog(unit, selectedId, false));
-            rename.disabled = rosterLoading;
-            actions.append(button('移到垃圾桶', () =>
-                save((base, now) => O.trashUnit(base, selectedId, unit.id, now), () => draftTags.delete(unit.id))),
-                rename);
-            if (rosterReady && unit.cid === null) {
-                actions.append(button('連到名冊', () => openUnitDialog(unit, selectedId, true)));
-            }
-            row.append(form, actions);
+        function renderUnitDetailActions(unit) {
+            $('unit-rename').disabled = rosterLoading;
+            $('unit-link').hidden = !rosterReady || unit.cid !== null;
             const candidates = linkCandidates(picker, unit, rosterReady);
-            if (candidates.length) {
-                const hint = S.el('div', 'owned-actions owned-hint');
-                const single = candidates.length === 1;
-                hint.append(S.el('span', '', single ? '可連到 ' + choiceLabel(candidates[0]) : '可能是：'));
-                for (const candidate of candidates) {
-                    const link = button(single ? '連結' : choiceLabel(candidate), () =>
-                        linkUnit(unit, selectedId, picker.unitInput(unit.name, candidate.id)));
-                    hint.append(link);
-                }
-                row.append(hint);
-            }
+            const hints = $('unit-link-hints');
+            hints.hidden = !candidates.length;
+            hints.replaceChildren(...candidates.map((candidate) => {
+                const hint = S.el('div', 'owned-actions');
+                hint.append(S.el('span', '', '角色資料庫裡有同名角色：' + candidate.name + '（'
+                    + (candidate.element || '屬性未知') + '）'), button('對應', () => saveLink(candidate), 'ms-btn'));
+                return hint;
+            }));
+        }
+
+        function openUnitDetail({ unit, name, character }, selectedId) {
+            if (busy || !ready) return;
+            unitEdit = { unit, selectedId };
+            $('unit-dialog-title').textContent = '角色詳情';
+            $('unit-dialog-current').textContent = name === unit.name ? name : name + '（' + unit.name + '）';
+            $('unit-detail-element').textContent = character?.element || (unit.cid === null ? '未對應' : '未知');
+            $('unit-detail-source').textContent = unit.from ? '抽卡取得' : '無抽卡來源';
+            unitTags.value = draftTags.get(unit.id) ?? unit.tags.join('、');
+            renderUnitDetailActions(unit);
+            showUnitDialogError();
+            unitDetail.hidden = false;
+            editForm.hidden = true;
+            drawChoices.hidden = true;
+            unitDialog.showModal();
+        }
+
+        function renderTrashedUnit(unit, selectedId, mode) {
+            const row = S.el('li', 'owned-actions');
+            const name = picker.display(unit, mode);
+            row.append(S.el('strong', '', name));
+            if (unit.tags.length) row.append(S.el('span', 'owned-result-count', '註記　' + unit.tags.join('、')));
+            row.append(button('還原', () => save((base, now) => O.restoreUnit(base, selectedId, unit.id, now),
+                () => showSuccess('已還原 ' + name))));
             return row;
+        }
+
+        function viewRows(units, mode) {
+            return units.filter((unit) => unit.state === 'owned').map((unit) => ({
+                unit, name: picker.display(unit, mode), character: picker.character(unit), names: picker.names(unit)
+            }));
+        }
+
+        function visibleRows(rows) {
+            return V.filterUnits(rows, { ...filters, query: unitSearch.value }, P.poolKey);
+        }
+
+        function setAddOpen(open) {
+            addForm.hidden = !open;
+            addToggle.setAttribute('aria-expanded', String(open));
+        }
+
+        function updateAllElements() {
+            $('filter-all').setAttribute('aria-pressed', String(filterElements.every((input) => !input.checked)));
+        }
+
+        function setFilterDraft({ elements, status }) {
+            filterElements.forEach((input, index) => { input.checked = elements.includes(V.elements[index]); });
+            filterStatus.value = status;
+            updateAllElements();
+        }
+
+        function updateFilterButton() {
+            const active = !!(filters.elements.length || filters.status);
+            filterButton.textContent = active ? '篩選（啟用中）' : '篩選';
+            filterButton.classList.toggle('is-active', active);
+        }
+
+        function renderGrid() {
+            const mode = P.readNameMode(storage.getItem);
+            const rows = viewRows(data.units[accountId] || [], mode);
+            const shown = V.sortUnits(visibleRows(rows), unitSort.value || 'recent');
+            const subtitles = V.tileSubtitles(rows);
+            const selectedId = accountId;
+            $('account-count').textContent = rows.length + ' 隻';
+            $('unit-count').textContent = '顯示 ' + shown.length + '／總 ' + rows.length + ' 隻';
+            const empty = $('units-empty');
+            empty.textContent = rows.length ? '沒有符合搜尋或篩選條件的角色。' : '這個帳號還沒有角色。';
+            empty.hidden = shown.length > 0;
+            const grid = $('active-units');
+            const focusedId = document.activeElement?.dataset?.ownedUnit;
+            const tiles = shown.map((entry) => {
+                const row = S.el('li');
+                const tile = button('', () => openUnitDetail(entry, selectedId), 'owned-tile');
+                tile.id = 'owned-tile-' + entry.unit.id;
+                tile.dataset.ownedUnit = entry.unit.id;
+                tile.dataset.element = entry.character?.element || '';
+                tile.append(S.el('span', 'owned-tile-name', entry.name));
+                const subtitle = subtitles.get(entry.unit.id);
+                if (subtitle) tile.append(S.el('span', 'owned-tile-subtitle', subtitle));
+                row.append(tile);
+                return row;
+            });
+            grid.replaceChildren(...tiles);
+            if (focusedId) {
+                const replacement = tiles.find((tile) => tile.firstElementChild.dataset.ownedUnit === focusedId);
+                (replacement?.firstElementChild || unitSearch).focus();
+            }
         }
 
         function render() {
@@ -391,20 +494,28 @@
             const selected = active.find((account) => account.id === accountId) || active[0];
             accountId = selected?.id || '';
             const oldName = accountName.defaultValue;
-            if (renderedAccountId !== accountId || accountName.value === oldName) accountName.value = selected?.name || '';
+            const accountChanged = renderedAccountId !== accountId;
+            if (accountChanged || accountName.value === oldName) accountName.value = selected?.name || '';
             accountName.defaultValue = selected?.name || '';
             renderedAccountId = accountId;
             $('account-tools').hidden = !selected;
             $('owned-units').hidden = !selected;
-            accountSelect.replaceChildren(...active.map((account) => option(account.id, account.name)));
+            const accountOptions = active.map((account) => option(account.id, account.name));
+            accountSelect.replaceChildren(...(active.length ? accountOptions : [option('', '選擇帳號')]));
             accountSelect.value = accountId;
+            accountSelect.disabled = !selected;
+            addToggle.disabled = !selected;
+            $('accounts-empty').hidden = !!selected || !ready;
             $('account-up').disabled = selected === active[0];
             $('account-down').disabled = selected === active[active.length - 1];
             $('account-bin').hidden = !trash.length;
             $('trashed-accounts').replaceChildren(...trash.map((account) => {
                 const row = S.el('li', 'owned-actions');
                 row.append(S.el('span', '', account.name), button('還原帳號', () =>
-                    save((base, now) => O.restoreAccount(base, account.id, now), () => { accountId = account.id; })));
+                    save((base, now) => O.restoreAccount(base, account.id, now), () => {
+                        accountId = account.id;
+                        showSuccess('已還原帳號 ' + account.name);
+                    })));
                 return row;
             }));
 
@@ -412,12 +523,19 @@
             const units = data.units[accountId] || [];
             const owned = units.filter((unit) => unit.state === 'owned');
             const trashed = units.filter((unit) => unit.state === 'trashed');
-            $('units-title').textContent = '持有角色（' + owned.length + '）';
-            $('units-empty').hidden = owned.length > 0;
-            $('unit-bin').hidden = !trashed.length;
+            if (accountChanged || (owned.length === 0 && lastOwnedCount !== 0)) setAddOpen(!!selected && !owned.length);
+            lastOwnedCount = owned.length;
+            if (accountChanged) $('unit-bin').open = false;
+            $('unit-bin').hidden = !selected;
+            $('unit-bin-empty').hidden = trashed.length > 0;
             $('unit-bin-label').textContent = '角色垃圾桶（' + trashed.length + '）';
-            $('active-units').replaceChildren(...owned.map((unit) => renderUnit(unit, accountId, mode)));
-            $('trashed-units').replaceChildren(...trashed.map((unit) => renderUnit(unit, accountId, mode)));
+            renderGrid();
+            $('trashed-units').replaceChildren(...trashed.map((unit) => renderTrashedUnit(unit, accountId, mode)));
+            if (unitDialog.open && !unitDetail.hidden) {
+                const { unit } = unitEdit;
+                $('unit-detail-element').textContent = picker.character(unit)?.element || (unit.cid === null ? '未對應' : '未知');
+                renderUnitDetailActions(unit);
+            }
         }
 
         function setBusy(value) {
@@ -430,9 +548,10 @@
         function save(edit, onSaved, options) {
             if (busy || !ready) return;
             pendingSave = saveChanges(edit, onSaved, options).finally(() => { pendingSave = undefined; });
+            return pendingSave;
         }
 
-        async function saveChanges(edit, onSaved, { update, rewriteDraw } = {}) {
+        async function saveChanges(edit, onSaved, { update, rewriteDraw, dialog } = {}) {
             const activeRevision = revision;
             setBusy(true);
             showError('');
@@ -449,11 +568,17 @@
             } catch (cause) {
                 if (activeRevision === revision) {
                     if (cause instanceof O.LocalRosterFormatError) showLocalReadFailure();
-                    else showError('儲存失敗，請再試一次。' + (cause.message ? ' ' + cause.message : ''));
+                    const message = '儲存失敗，請再試一次。' + errorDetail(cause);
+                    if (dialog && unitDialog.open) showUnitDialogError(message);
+                    else if (!(cause instanceof O.LocalRosterFormatError)) showError(message);
                 }
             } finally {
                 if (activeRevision === revision) {
                     setBusy(false);
+                    if (dialog && !unitDialog.open && ready) {
+                        const tile = document.getElementById('owned-tile-' + unitEdit.unit.id);
+                        (tile || unitSearch).focus();
+                    }
                     if (needsRefresh) refresh();
                 }
             }
@@ -519,7 +644,7 @@
                 localStore, storage, key: authKey(uid), uid, locks, transact,
                 async confirmImport() {
                     checkAuth();
-                    return root.confirm('這台裝置的本機清單已併入另一個帳號，要也併入目前登入的帳號嗎？');
+                    return root.confirm('這台裝置上的角色資料已併入另一個登入帳號。也要併入目前登入的帳號嗎？');
                 },
                 onInvalidLocal() {
                     checkAuth();
@@ -535,17 +660,18 @@
         function showLocalReadFailure() {
             ready = false;
             retry.hidden = false;
-            S.setStatus('offline', '本機清單無法使用');
+            S.setStatus('offline', '無法讀取這台裝置上的角色資料');
             showDamagedLocal();
         }
 
         function showSignedOutNotice() {
             showLocalNotice(localStore.hasImported()
-                ? '這是登入前留在這台裝置的本機清單；登入後的變更存在雲端，不在這裡' : '');
+                ? '這裡顯示登入前留在這台裝置的角色資料。登入後的變更存在雲端。' : '');
         }
 
         async function openFor(nextUser) {
             if (unitDialog.open) unitDialog.close();
+            if (filterDialog.open) filterDialog.close();
             const sequence = ++openSequence;
             if (pendingSave) {
                 ready = false;
@@ -560,6 +686,7 @@
             retry.hidden = true;
             setBusy(true);
             showError('');
+            showSuccess();
             showLocalNotice();
             if (wasCloud || user) {
                 data = O.emptyRoster();
@@ -567,10 +694,13 @@
                 draftTags.clear();
                 $('account-new-name').value = '';
                 search.value = '';
+                unitSearch.value = '';
+                filters = { elements: [], status: '' };
+                updateFilterButton();
                 renderChoices();
                 render();
             }
-            S.setStatus(user ? 'offline' : 'local', user ? '正在讀取雲端清單…' : '本機清單');
+            S.setStatus(user ? 'offline' : 'local', user ? '正在讀取雲端角色資料…' : '存在這台裝置');
             try {
                 const nextStore = user ? cloudStore(user.uid, activeRevision) : localStore;
                 const loaded = user ? await nextStore.importLocal() : nextStore.read();
@@ -579,7 +709,7 @@
                 store = nextStore;
                 data = loaded;
                 ready = true;
-                S.setStatus(user ? 'online' : 'local', user ? '雲端清單' : '本機清單');
+                S.setStatus(user ? 'online' : 'local', user ? '已同步雲端' : '存在這台裝置');
                 if (user) channel?.postMessage(authKey(user.uid));
             } catch (cause) {
                 if (activeRevision !== revision) return;
@@ -587,8 +717,8 @@
                     showLocalReadFailure();
                 } else {
                     retry.hidden = false;
-                    S.setStatus('offline', user ? '雲端清單無法使用' : '本機清單無法使用');
-                    showError('讀取或同步清單失敗。' + (cause.message ? ' ' + cause.message : ''));
+                    S.setStatus('offline', user ? '無法讀取雲端角色資料' : '無法讀取這台裝置上的角色資料');
+                    showError('讀取或同步我的角色失敗。' + errorDetail(cause));
                 }
             } finally {
                 if (activeRevision === revision) {
@@ -624,7 +754,7 @@
                     showLocalReadFailure();
                     setBusy(false);
                 } else {
-                    showError('重新讀取清單失敗。' + (cause.message ? ' ' + cause.message : ''));
+                    showError('重新讀取我的角色失敗。' + errorDetail(cause));
                 }
             }
         }
@@ -645,11 +775,15 @@
             save((base, now) => O.addAccount(base, { id, name, now }), () => {
                 accountId = id;
                 input.value = '';
+                showSuccess('已新增帳號 ' + name.trim());
             });
         });
         submit('account-rename', () => {
             const name = accountName.value;
-            save((base, now) => O.renameAccount(base, accountId, name, now), () => { accountName.defaultValue = name; });
+            save((base, now) => O.renameAccount(base, accountId, name, now), () => {
+                accountName.defaultValue = name;
+                showSuccess('已儲存帳號名稱');
+            });
         });
         accountSelect.addEventListener('change', () => {
             accountId = accountSelect.value;
@@ -659,12 +793,63 @@
         $('account-down').addEventListener('click', () => save((base, now) => O.moveAccount(base, accountId, 1, now)));
         $('account-trash').addEventListener('click', () => {
             if (confirm('將目前的帳號移到垃圾桶？還原帳號後可再查看這個帳號的角色。')) {
-                save((base, now) => O.trashAccount(base, accountId, now));
+                save((base, now) => O.trashAccount(base, accountId, now),
+                    () => showSuccess('已將帳號移到垃圾桶，可在「管理帳號」還原'));
             }
+        });
+        addToggle.addEventListener('click', () => {
+            setAddOpen(addForm.hidden);
+            if (!addForm.hidden) search.focus();
+        });
+        unitSearch.addEventListener('input', renderGrid);
+        unitSort.addEventListener('change', renderGrid);
+        filterButton.addEventListener('click', () => {
+            setFilterDraft(filters);
+            filterDialog.showModal();
+        });
+        for (const input of filterElements) input.addEventListener('change', updateAllElements);
+        $('filter-all').addEventListener('click', () => setFilterDraft({ elements: [], status: filterStatus.value }));
+        $('filter-reset').addEventListener('click', () => setFilterDraft({ elements: [], status: '' }));
+        $('filter-cancel').addEventListener('click', () => filterDialog.close());
+        submit('filter-form', () => {
+            filters = { elements: V.elements.filter((_, index) => filterElements[index].checked), status: filterStatus.value };
+            updateFilterButton();
+            filterDialog.close();
+            renderGrid();
         });
         search.addEventListener('input', () => {
             choice.value = '';
             renderChoices();
+        });
+        $('unit-dialog-close').addEventListener('click', () => unitDialog.close());
+        $('unit-rename').addEventListener('click', () => showUnitEdit(false));
+        $('unit-link').addEventListener('click', () => showUnitEdit(true));
+        unitTags.addEventListener('input', () => draftTags.set(unitEdit.unit.id, unitTags.value));
+        submit('unit-tags-form', () => {
+            if (!canSaveUnitDialog()) return;
+            const { unit, selectedId } = unitEdit;
+            const tags = unitTags.value.split(/[,，、]/);
+            save((base, now) => {
+                const latest = currentOwnedUnit(base, selectedId, unit);
+                if (JSON.stringify(latest.tags) !== JSON.stringify(unit.tags)) {
+                    throw new Error('註記已在其他工具變更，請重新開啟角色詳情。');
+                }
+                return O.setUnitTags(base, selectedId, unit.id, tags, now);
+            }, () => {
+                draftTags.delete(unit.id);
+                finishUnitEdit('已儲存 ' + unit.name + '的註記');
+            }, { dialog: true });
+        });
+        $('unit-trash').addEventListener('click', () => {
+            if (!canSaveUnitDialog()) return;
+            const { unit, selectedId } = unitEdit;
+            save((base, now) => {
+                currentOwnedUnit(base, selectedId, unit);
+                return O.trashUnit(base, selectedId, unit.id, now);
+            }, () => {
+                draftTags.delete(unit.id);
+                finishUnitEdit('已移到垃圾桶：' + unit.name + '，可在下方還原');
+            }, { dialog: true });
         });
         editSearch.addEventListener('input', () => {
             editSearch.setCustomValidity('');
@@ -684,7 +869,7 @@
             let picked;
             try {
                 picked = picker.unitInput(name, editChoice.value, linking ? undefined : unit, rosterReady);
-                if (linking && !picked.cid) throw new Error('請選擇要連結的名冊版本。');
+                if (linking && !picked.cid) throw new Error('請選擇要對應的角色版本。');
             } catch (cause) {
                 showUnitDialogError(cause.message);
                 return;
@@ -705,13 +890,20 @@
         $('unit-draw-owned').addEventListener('click', () => renameUnit(false));
         $('unit-edit-cancel').addEventListener('click', () => unitDialog.close());
         $('unit-draw-cancel').addEventListener('click', () => unitDialog.close());
-        submit('unit-add', () => {
-            save((base, now) => O.addUnit(base, accountId, {
-                ...picker.unitInput(search.value, choice.value), id: newId('u'), now
+        submit('unit-add', async () => {
+            const id = newId('u');
+            const selectedId = accountId;
+            await save((base, now) => O.addUnit(base, selectedId, {
+                ...picker.unitInput(search.value, choice.value), id, now
             }), () => {
+                const rows = viewRows(data.units[selectedId] || [], P.readNameMode(storage.getItem));
+                const added = visibleRows(rows).find(({ unit }) => unit.id === id);
+                showSuccess(added ? '已新增 ' + added.name : '已新增，目前篩選沒有顯示');
                 search.value = '';
                 renderChoices();
+                setAddOpen(false);
             });
+            if (addForm.hidden && selectedId === accountId) addToggle.focus();
         });
         retry.addEventListener('click', () => openFor(user));
         resetLocal.addEventListener('click', async () => {
@@ -725,7 +917,7 @@
             } catch (cause) {
                 if (activeRevision !== revision) return;
                 setBusy(false);
-                showError('無法重置本機清單，請再試一次。' + (cause.message ? ' ' + cause.message : ''));
+                showError('無法重置這台裝置上的角色資料，請再試一次。' + errorDetail(cause));
             }
         });
         if (channel) channel.onmessage = (event) => { if (user && event.data === authKey(user.uid)) refresh(); };
@@ -746,7 +938,7 @@
         renderChoices();
         openFor(null);
         S.initAuth(openFor).then((available) => {
-            if (!available && ready) S.setStatus('local', '本機清單（登入暫時無法使用）');
+            if (!available && ready) S.setStatus('local', '存在這台裝置（登入暫時無法使用）');
         });
         Promise.allSettled([S.loadRoster(), S.loadNameFixes()]).then(([roster, fixes]) => {
             nameFixes = fixes.value;
@@ -755,7 +947,7 @@
             rosterReady = true;
         }).catch(() => {
             const notice = $('roster-notice');
-            notice.textContent = '角色名冊暫時無法讀取，仍可用自訂名稱加入。';
+            notice.textContent = '角色資料庫暫時無法讀取，仍可用自訂名稱新增。';
             notice.hidden = false;
         }).finally(() => {
             rosterLoading = false;
