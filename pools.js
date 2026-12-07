@@ -4,6 +4,8 @@
 //
 // 抽卡統計會從 /monster-strike-gacha-data/pools.js 載入這支檔案和 pools.json，
 // 選好活動後把卡池角色列成按鈕。改動函式名稱或 pools.json 格式時，抽卡統計要一起確認。
+// characterKey(index, name, fallback)：用角色編號分組，查不到時沿用原名稱鍵 (預設去掉同名編號與註記)。
+// characterNames(index, name)：列出本名、形態名稱、別名供搜尋；查不到時回傳 [name]。
 // =====================================================
 (function (root) {
     'use strict';
@@ -346,18 +348,20 @@
     // =====================================================
     function buildCharacterIndex(roster, options = {}) {
         const byKey = new Map();
+        const namesById = new Map();
         const list = roster && Array.isArray(roster.characters) ? roster.characters : [];
         list.forEach((c) => {
             if (!c || !c.id || !c.name) return;
             const entry = { id: c.id, name: c.name, element: c.element || '', kind: c.kind || '', forms: formsOf(c) };
-            const names = [c.name, ...(Array.isArray(c.aliases) ? c.aliases : []),
-                ...(Array.isArray(c.forms) ? c.forms.map((f) => f && f.name) : [])];
+            const names = [c.name, ...entry.forms.map((f) => f.name), ...(Array.isArray(c.aliases) ? c.aliases : [])]
+                .filter((name) => typeof name === 'string' && name.trim());
+            namesById.set(c.id, [...new Set(names)]);
             names.forEach((n) => {
                 const key = poolKey(n);
                 if (key && !byKey.has(key)) byKey.set(key, entry);   // 名冊不會有兩隻用同一個名稱 (roster.js 會擋)；萬一有，先出現的為準
             });
         });
-        return { byKey, fixes: options.fixes || null };
+        return { byKey, namesById, fixes: options.fixes || null };
     }
 
     function lookupCharacter(index, name) {
@@ -367,6 +371,16 @@
         const find = (n) => index.byKey.get(poolKey(n)) || null;
         const fixed = resolveName(index.fixes, base);
         return find(fixed) || (fixed !== base ? find(base) : null);
+    }
+
+    function characterKey(index, name, fallback = baseCharacterName(name)) {
+        const character = lookupCharacter(index, name);
+        return character ? 'cid:' + character.id : fallback;
+    }
+
+    function characterNames(index, name) {
+        const character = lookupCharacter(index, name);
+        return index?.namesById?.get(character?.id)?.slice() || [name];
     }
 
     // =====================================================
@@ -434,7 +448,7 @@
         isSpecialLimitedPool, poolSourceDate,
         readNameFixes, resolveName, isDistinct, applyNameFix,
         CHARACTER_NOTE_TAGS, splitCharacterName, baseCharacterName, fixCharacterName,
-        buildCharacterIndex, lookupCharacter,
+        buildCharacterIndex, lookupCharacter, characterKey, characterNames,
         NAME_MODES, NAME_MODE_KEY, readNameMode, displayForms, displayName, displayCharacterName
     };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;

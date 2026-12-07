@@ -14,7 +14,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     const C = window.CalendarCore;
     const S = window.Shared;
-    const { poolKey, poolsForEvent, resolveName, readNameFixes } = window.CharacterPools;
+    const { poolKey, poolsForEvent, resolveName, readNameFixes, buildCharacterIndex, characterKey } = window.CharacterPools;
     const { charactersInNotes } = window.Catalog;
     const { el } = S;
 
@@ -52,6 +52,9 @@ document.addEventListener('DOMContentLoaded', () => {
     let summary = new Map();
     let pools = [];
     let nameFixes = readNameFixes(null);
+    let rosterIndex = null;
+    let rosterData = null;
+    const poolCharacterKey = (name, fixed = name) => characterKey?.(rosterIndex, name, poolKey(fixed)) ?? poolKey(fixed);
     let elementClass = () => '';   // 角色名稱 → 屬性的 CSS class
     let toastTimer = null;
     let modal = null;
@@ -283,11 +286,7 @@ document.addEventListener('DOMContentLoaded', () => {
             return section;
         }
         const notes = entry ? entry.accounts.flatMap((a) => a.notes) : [];
-        const got = new Map();
-        charactersInNotes(notes, (n) => resolveName(nameFixes, n)).forEach((count, name) => {
-            const key = poolKey(name);
-            got.set(key, (got.get(key) || 0) + count);
-        });
+        const got = charactersInNotes(notes, (n) => resolveName(nameFixes, n), poolCharacterKey);
 
         found.forEach((p) => {
             const block = el('div', 'pool-block');
@@ -298,7 +297,7 @@ document.addEventListener('DOMContentLoaded', () => {
             block.appendChild(head);
             const chips = el('div', 'pool-chars');
             p.chars.forEach((name) => {
-                const count = got.get(poolKey(name)) || 0;
+                const count = got.get(poolCharacterKey(name)) || 0;
                 const chip = el('a', `pool-char ${elementClass(name)}` + (count ? ' got' : ''), count ? `✓ ${name} ×${count}` : name);
                 chip.href = characterLink(name);
                 chip.title = count ? `抽到 ${count} 隻，看角色頁的紀錄` : '看角色頁的紀錄';
@@ -548,8 +547,14 @@ document.addEventListener('DOMContentLoaded', () => {
             elementClass = fn;
             if (openedEvent) renderEventBody(openedEvent);
         });
+        S.loadRoster().then(({ data }) => {
+            rosterData = data;
+            rosterIndex = buildCharacterIndex?.(rosterData, { fixes: nameFixes });
+            if (openedEvent) renderEventBody(openedEvent);
+        }).catch((e) => console.warn('[DATA] 讀不到角色名冊，卡池沿用名稱比對', e));
         S.loadNameFixes().then((fixes) => {
             nameFixes = fixes;
+            rosterIndex = buildCharacterIndex?.(rosterData, { fixes: nameFixes });
             if (openedEvent) renderEventBody(openedEvent);
         });
         await loadEvents();

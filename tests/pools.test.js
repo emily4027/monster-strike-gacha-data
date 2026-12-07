@@ -280,6 +280,22 @@ test('角色查詢：名稱、別名、形態查得到；名冊以外的查不�
     assert.equal(P.lookupCharacter(index, '紫苑').id, 'c0003');
 });
 
+test('角色比對鍵與搜尋名稱涵蓋本名、形態和別名，名冊外沿用原名稱', () => {
+    const { buildCharacterIndex, characterKey, characterNames, readNameFixes } = require('../pools.js');
+    const index = buildCharacterIndex({ characters: [
+        { id: 'c0001', name: '惠比壽', forms: [{ name: '福運之神 惠比壽' }, { tr: '譯名' }], aliases: ['阿福', '惠比壽'] }
+    ] }, { fixes: readNameFixes({ renames: [{ from: '惠比受', to: '惠比壽' }] }) });
+    for (const name of ['惠比壽', '福運之神惠比壽-2（擊種）', '阿福', '惠比受(同族)']) {
+        assert.equal(characterKey(index, name), 'cid:c0001');
+        assert.deepEqual(characterNames(index, name), ['惠比壽', '福運之神 惠比壽', '阿福']);
+    }
+    assert.equal(characterKey(index, '一休-2(擊種)'), '一休');
+    assert.equal(characterKey(index, '聖德太子'), '聖德太子');
+    assert.equal(characterKey(index, '一休-2(擊種)', '一休-2(擊種)'), '一休-2(擊種)');
+    assert.deepEqual(characterNames(index, '一休-2(擊種)'), ['一休-2(擊種)']);
+    assert.deepEqual(characterNames(null, '惠比壽'), ['惠比壽']);
+});
+
 test('名稱顯示：換成形態名、保留同名編號與註記；base、不認得、查不到、沒有那個形態都原樣回傳', () => {
     const P = require('../pools.js');
     const index = P.buildCharacterIndex({ characters: [

@@ -231,9 +231,9 @@ document.addEventListener('DOMContentLoaded', () => {
     function render() {
         if (editMode) { renderRoster(); return; }
         const account = els.account.value;
-        const all = buildCatalog(records, { aliasMap, account, tags: selectedTags(), rename: fixedName });
-        const mode = els.sort.value;
         const rosterIndex = buildCharacterIndex(roster?.data, { fixes: nameFixes });
+        const all = buildCatalog(records, { aliasMap, account, tags: selectedTags(), rename: fixedName, index: rosterIndex });
+        const mode = els.sort.value;
         const debutOf = mode === 'debut' ? buildDebutLookup(pools, roster?.data) : null;
         const fullById = new Map((roster?.data?.characters || []).filter((c) => c.id).map((c) => [c.id, c]));
         all.forEach((e) => {
