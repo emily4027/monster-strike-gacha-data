@@ -9,6 +9,9 @@
 .owned-row { display: flex; flex-wrap: wrap; align-items: end; gap: .5rem; }
 .owned-row > label, .owned-row > select { flex: 1 1 14rem; min-width: 0; }
 .owned-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+.owned-hint { align-items: center; }
+.owned-dialog { width: min(34rem, calc(100% - 2rem)); color: var(--ms-text); }
+.owned-dialog::backdrop { background: rgb(0 0 0 / .5); }
 .owned-list { list-style: none; padding: 0; margin: 0; }
 .owned-list > li { padding: .9rem 0; border-top: 1px solid var(--ms-border); overflow-wrap: anywhere; }
 .owned-list > li > * + * { margin-top: .5rem; }

@@ -90,6 +90,31 @@
                     </details>
                 </section>
             </fieldset>
+            <dialog id="unit-dialog" class="section-card owned-dialog" aria-labelledby="unit-dialog-title">
+                <h3 id="unit-dialog-title"></h3>
+                <p id="unit-dialog-current"></p>
+                <form id="unit-edit" class="owned-section">
+                    <label for="unit-edit-name" id="unit-edit-name-label"></label>
+                    <input type="search" id="unit-edit-name" class="form-control" placeholder="輸入名稱、形態或名冊編號" autocomplete="off" required autofocus>
+                    <label for="unit-edit-choice">角色版本</label>
+                    <select id="unit-edit-choice" class="form-select" required></select>
+                    <label id="unit-roster-name-label" hidden>
+                        <input type="checkbox" id="unit-roster-name"> 名字也改成名冊本名
+                    </label>
+                    <div class="owned-actions">
+                        <button type="submit" id="unit-edit-submit" class="ms-btn ms-btn-primary"></button>
+                        <button type="button" id="unit-edit-cancel" class="ms-btn ms-btn-ghost">取消</button>
+                    </div>
+                </form>
+                <section id="unit-draw-choices" class="owned-section" hidden>
+                    <p>要如何處理這隻角色的抽卡紀錄？</p>
+                    <div class="owned-actions">
+                        <button type="button" id="unit-draw-sync" class="ms-btn ms-btn-primary">同步修改抽卡紀錄（建議）</button>
+                        <button type="button" id="unit-draw-owned" class="ms-btn ms-btn-ghost">只改持有角色</button>
+                        <button type="button" id="unit-draw-cancel" class="ms-btn ms-btn-ghost">取消</button>
+                    </div>
+                </section>
+            </dialog>
         </main>
     </div>
 
@@ -115,6 +140,7 @@
     <script src="roster.js" defer></script>
     <script src="/monster-strike-toolbox/shared/shared.js" defer></script>
     <script src="/monster-strike-toolbox/shared/owned.js" defer></script>
+    <script src="/monster-strike-gacha/notes.js" defer></script>
     <script src="js/common.js" defer></script>
     <script src="js/owned-page.js" defer></script>
 </body>

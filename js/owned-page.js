@@ -1,31 +1,42 @@
 (function (root) {
     'use strict';
 
+    const DRAW_RECORDS_KEY = 'gachaRecords';
+    const DRAW_UNSYNCED_KEY = 'unsynced';
+
     function createCharacterPicker(pools, roster, fixes) {
-        const index = pools.buildCharacterIndex(roster, { fixes });
-        const entries = (roster?.characters || []).filter((row) => row.id && row.name).map((row) => ({
-            row,
-            index: pools.buildCharacterIndex({ characters: [row] }),
-            keys: [row.id, row.name, ...(row.aliases || []), ...(row.forms || []).map((form) => form?.name)]
-                .map(pools.poolKey).filter(Boolean)
-        }));
+        const entries = (roster?.characters || []).filter((row) => row.id && row.name).map((row) => {
+            const index = pools.buildCharacterIndex({ characters: [row] });
+            const keys = [row.id, row.name, ...(row.aliases || []), ...pools.displayForms(row).map(({ name }) => name)]
+                .map(pools.poolKey).filter(Boolean);
+            return { row, index, keys };
+        });
         const byId = new Map(entries.map((entry) => [entry.row.id, entry]));
 
-        function choices(name) {
+        function exactMatches(name) {
+            const base = pools.baseCharacterName(name);
+            if (!base) return [];
+            const keys = [base, pools.resolveName(fixes, base)].map(pools.poolKey);
+            return entries.filter((entry) => keys.some((key) => entry.keys.includes(key))).map(({ row }) => row);
+        }
+
+        function choices(name, selectedId) {
             const key = pools.poolKey(pools.baseCharacterName(name));
-            if (!key) return [];
-            const exact = pools.lookupCharacter(index, name);
-            const isExact = (entry) => entry.keys.includes(key) || entry.row.id === exact?.id;
-            const matches = entries.filter((entry) => isExact(entry) || entry.keys.some((value) => value.includes(key)));
-            matches.sort((a, b) => Number(isExact(b)) - Number(isExact(a)));
-            return matches.filter((entry, position) => position < 30 || isExact(entry)).map(({ row }) => row);
+            const exact = exactMatches(name);
+            const selected = byId.get(selectedId)?.row;
+            if (selected && !exact.includes(selected)) exact.unshift(selected);
+            if (!key) return exact;
+            const exactIds = new Set(exact.map(({ id }) => id));
+            const partial = entries.filter(({ row, keys }) => !exactIds.has(row.id)
+                && keys.some((value) => value.includes(key)));
+            return exact.concat(partial.slice(0, Math.max(0, 30 - exact.length)).map(({ row }) => row));
         }
 
         function unitInput(name, choice) {
             if (choice === 'custom') return { name, cid: null };
             const entry = byId.get(choice);
             if (!entry) throw new Error('請選擇角色版本');
-            return { name: entry.row.name, cid: pools.lookupCharacter(entry.index, entry.row.name)?.id || null };
+            return { name: entry.row.name, cid: entry.row.id };
         }
 
         function display(unit, mode) {
@@ -35,11 +46,122 @@
             return shown === entry.row.name ? unit.name : shown;
         }
 
-        return { choices, unitInput, display };
+        return { choices, exactMatches, unitInput, display };
+    }
+
+    function linkCandidates(picker, unit, rosterReady) {
+        return rosterReady && unit.state === 'owned' && unit.cid === null ? picker.exactMatches(unit.name) : [];
+    }
+
+    function currentOwnedUnit(data, accountId, unit) {
+        const account = data.accounts.find(({ id }) => id === accountId);
+        const latest = data.units[accountId]?.find(({ id }) => id === unit.id);
+        if (account?.state !== 'owned' || latest?.state !== 'owned' || latest.name !== unit.name
+            || latest.cid !== unit.cid || latest.from?.rid !== unit.from?.rid
+            || latest.from?.name !== unit.from?.name || latest.from?.k !== unit.from?.k) {
+            throw new Error('角色或帳號已在其他工具變更，請重新操作。');
+        }
+        return latest;
+    }
+
+    function linkOwnedUnit(O, data, accountId, unit, picked, useRosterName, now) {
+        const latest = currentOwnedUnit(data, accountId, unit);
+        if (latest.cid !== null || !picked.cid) throw new Error('無法連結這隻角色。');
+        return O.renameUnit(data, accountId, unit.id, { name: useRosterName ? picked.name : latest.name, cid: picked.cid, now });
+    }
+
+    function needsDrawRename(unit, name, renameName) {
+        return !!unit.from && name !== unit.name && renameName(unit.from.name) !== renameName(name);
+    }
+
+    function editOwnedUnit(O, data, accountId, unit, { name, cid, syncDraw, renameName, now }) {
+        const latest = currentOwnedUnit(data, accountId, unit);
+        if (name === latest.name && cid === latest.cid) return data;
+        const source = {};
+        if (syncDraw && needsDrawRename(latest, name, renameName)) {
+            const target = renameName(name);
+            let maxK = 0;
+            for (const list of Object.values(data.units)) {
+                for (const other of list) {
+                    if (other !== latest && other.from?.rid === latest.from.rid && renameName(other.from.name) === target) {
+                        maxK = Math.max(maxK, other.from.k);
+                    }
+                }
+            }
+            source.fromName = name;
+            source.fromK = maxK + 1;
+        }
+        return O.renameUnit(data, accountId, unit.id, { name, cid, now, ...source });
+    }
+
+    function renameDrawRecord(records, from, name, renameName, notesApi) {
+        if (!Array.isArray(records)) throw new Error('抽卡紀錄格式錯誤。');
+        const index = records.findIndex((row) => row && String(row.id) === from.rid);
+        if (index < 0) throw new Error('找不到這隻角色的抽卡紀錄。');
+        if (!notesApi?.renameOneCharacter) throw new Error('無法載入抽卡紀錄功能，請重新整理頁面。');
+        const record = records[index];
+        if (typeof record.notes !== 'string') throw new Error('抽卡紀錄備註格式錯誤。');
+        const notes = notesApi.renameOneCharacter(record.notes, record.tag, from.name, name, renameName);
+        if (notes === record.notes) return records;
+        const next = records.slice();
+        next[index] = { ...record, notes };
+        return next;
+    }
+
+    function localStorageWithDrawRename(storage, rewriteDraw) {
+        return {
+            getItem: (key) => storage.getItem(key),
+            setItem(key, value) {
+                const raw = storage.getItem(DRAW_RECORDS_KEY);
+                if (raw === null) throw new Error('找不到本機抽卡紀錄。');
+                let records;
+                try { records = JSON.parse(raw); }
+                catch { throw new Error('本機抽卡紀錄格式錯誤。'); }
+                const updated = rewriteDraw(records);
+                if (updated === records) return storage.setItem(key, value);
+
+                const written = JSON.stringify(updated);
+                const unsynced = storage.getItem(DRAW_UNSYNCED_KEY);
+                storage.setItem(DRAW_RECORDS_KEY, written);
+                try {
+                    // 保留同步基準，讓抽卡統計下次登入時能辨識本機改名。
+                    storage.setItem(DRAW_UNSYNCED_KEY, '1');
+                    storage.setItem(key, value);
+                } catch (error) {
+                    try {
+                        if (storage.getItem(DRAW_RECORDS_KEY) !== written) {
+                            throw new Error('本機抽卡紀錄已在其他分頁變更');
+                        }
+                        storage.setItem(DRAW_RECORDS_KEY, raw);
+                        if (storage.getItem(DRAW_UNSYNCED_KEY) !== unsynced) {
+                            if (unsynced === null) storage.removeItem(DRAW_UNSYNCED_KEY);
+                            else storage.setItem(DRAW_UNSYNCED_KEY, unsynced);
+                        }
+                    } catch (rollbackError) {
+                        throw new Error('持有清單寫入失敗，也無法完整還原本機抽卡紀錄：' + rollbackError.message, { cause: error });
+                    }
+                    throw error;
+                }
+            }
+        };
+    }
+
+    async function prepareCloudDrawRename(tx, ref, rewriteDraw) {
+        const snapshot = await tx.get(ref);
+        if (!snapshot.exists()) throw new Error('找不到雲端抽卡紀錄。');
+        const { records, version } = snapshot.data();
+        const updated = rewriteDraw(records);
+        if (updated === records) return;
+        return () => tx.set(ref, {
+            records: updated, version: (Number.isInteger(version) ? version : 0) + 1, lastUpdated: new Date()
+        }, { merge: true });
     }
 
     if (typeof module !== 'undefined' && module.exports) {
-        module.exports = { createCharacterPicker };
+        module.exports = {
+            createCharacterPicker, linkCandidates, linkOwnedUnit, needsDrawRename, editOwnedUnit, renameDrawRecord,
+            localStorageWithDrawRename, prepareCloudDrawRename
+        };
         return;
     }
 
@@ -57,6 +179,12 @@
         const accountName = $('account-name');
         const search = $('unit-name');
         const choice = $('unit-choice');
+        const unitDialog = $('unit-dialog');
+        const editSearch = $('unit-edit-name');
+        const editChoice = $('unit-edit-choice');
+        const editForm = $('unit-edit');
+        const drawChoices = $('unit-draw-choices');
+        const useRosterName = $('unit-roster-name');
 
         function showError(message) {
             error.textContent = message;
@@ -91,7 +219,9 @@
         const draftTags = new Map();
         let data = O.emptyRoster();
         let picker = createCharacterPicker(P);
+        let nameFixes;
         let rosterReady = false;
+        let rosterLoading = true;
         let refreshSequence = 0;
         let accountId = '';
         let renderedAccountId = '';
@@ -103,6 +233,7 @@
         let busy = false;
         let ready = false;
         let needsRefresh = false;
+        let unitEdit;
 
         function button(text, action, className = 'ms-btn ms-btn-ghost') {
             const node = S.el('button', className, text);
@@ -117,23 +248,57 @@
             return node;
         }
 
-        function renderChoices() {
-            const name = search.value.trim();
-            if (!rosterReady) {
-                choice.replaceChildren(option('', '正在讀取角色名冊…'));
+        function choiceLabel(row) {
+            const details = [row.id, row.kind, row.element].filter(Boolean).join('・');
+            return row.name + '（' + details + '）';
+        }
+
+        function renderChoices(searchInput = search, select = choice, allowCustom = true, selectedId) {
+            const name = searchInput.value.trim();
+            if (rosterLoading && select === choice) {
+                select.replaceChildren(option('', '正在讀取角色名冊…'));
                 return;
             }
-            const matches = picker.choices(name);
-            const before = choice.value;
+            const matches = picker.choices(name, selectedId);
+            const before = selectedId ?? select.value;
             const options = [option('', name ? '請選擇版本' : '先輸入角色名稱')];
-            for (const row of matches) {
-                const details = [row.id, row.kind, row.element].filter(Boolean).join('・');
-                options.push(option(row.id, row.name + '（' + details + '）'));
-            }
-            if (name) options.push(option('custom', '「' + name + '」（自訂名稱，無名冊編號）'));
-            choice.replaceChildren(...options);
-            if (name && !matches.length) choice.value = 'custom';
-            else if (before !== 'custom' && options.some((entry) => entry.value === before)) choice.value = before;
+            for (const row of matches) options.push(option(row.id, choiceLabel(row)));
+            if (name && allowCustom) options.push(option('custom', '「' + name + '」（自訂名稱，無名冊編號）'));
+            select.replaceChildren(...options);
+            if (options.some((entry) => before && entry.value === before)) select.value = before;
+            else if (name && allowCustom && !matches.length) select.value = 'custom';
+        }
+
+        function openUnitDialog(unit, selectedId, linking) {
+            if (busy || !ready || rosterLoading || (linking && !rosterReady)) return;
+            unitEdit = { unit, selectedId, linking };
+            $('unit-dialog-title').textContent = linking ? '連到名冊' : '改名';
+            $('unit-dialog-current').textContent = '目前名稱　' + unit.name;
+            $('unit-edit-name-label').textContent = linking ? '搜尋名冊角色' : '新名字';
+            $('unit-edit-submit').textContent = linking ? '確認連結' : '確認改名';
+            $('unit-roster-name-label').hidden = !linking;
+            useRosterName.checked = false;
+            editForm.hidden = false;
+            drawChoices.hidden = true;
+            editSearch.setCustomValidity('');
+            editSearch.value = unit.name;
+            editChoice.value = '';
+            renderChoices(editSearch, editChoice, !linking, linking ? undefined : unit.cid ?? 'custom');
+            unitDialog.showModal();
+        }
+
+        function linkUnit(unit, selectedId, picked, useName = false) {
+            save((base, now) => linkOwnedUnit(O, base, selectedId, unit, picked, useName, now), undefined, { update: true });
+        }
+
+        function renameUnit(syncDraw) {
+            const { unit, selectedId, picked, renameName } = unitEdit;
+            const rewriteDraw = syncDraw
+                ? (records) => renameDrawRecord(records, unit.from, picked.name, renameName, root.GachaNotes)
+                : undefined;
+            unitDialog.close();
+            save((base, now) => editOwnedUnit(O, base, selectedId, unit, { ...picked, syncDraw, renameName, now }),
+                undefined, { update: true, rewriteDraw });
         }
 
         function renderUnit(unit, selectedId, mode) {
@@ -160,8 +325,28 @@
                 save((base, now) => O.setUnitTags(base, selectedId, unit.id, tags, now),
                     () => draftTags.delete(unit.id));
             });
-            row.append(form, button('移到垃圾桶', () =>
-                save((base, now) => O.trashUnit(base, selectedId, unit.id, now), () => draftTags.delete(unit.id))));
+            const actions = S.el('div', 'owned-actions');
+            const rename = button('改名', () => openUnitDialog(unit, selectedId, false));
+            rename.disabled = rosterLoading;
+            actions.append(button('移到垃圾桶', () =>
+                save((base, now) => O.trashUnit(base, selectedId, unit.id, now), () => draftTags.delete(unit.id))),
+                rename);
+            if (rosterReady && unit.cid === null) {
+                actions.append(button('連到名冊', () => openUnitDialog(unit, selectedId, true)));
+            }
+            row.append(form, actions);
+            const candidates = linkCandidates(picker, unit, rosterReady);
+            if (candidates.length) {
+                const hint = S.el('div', 'owned-actions owned-hint');
+                const single = candidates.length === 1;
+                hint.append(S.el('span', '', single ? '可連到 ' + choiceLabel(candidates[0]) : '可能是：'));
+                for (const candidate of candidates) {
+                    const link = button(single ? '連結' : choiceLabel(candidate), () =>
+                        linkUnit(unit, selectedId, picker.unitInput(unit.name, candidate.id)));
+                    hint.append(link);
+                }
+                row.append(hint);
+            }
             return row;
         }
 
@@ -208,17 +393,20 @@
             resetLocal.disabled = busy;
         }
 
-        function save(edit, onSaved) {
+        function save(edit, onSaved, options) {
             if (busy || !ready) return;
-            pendingSave = saveChanges(edit, onSaved).finally(() => { pendingSave = undefined; });
+            pendingSave = saveChanges(edit, onSaved, options).finally(() => { pendingSave = undefined; });
         }
 
-        async function saveChanges(edit, onSaved) {
+        async function saveChanges(edit, onSaved, { update, rewriteDraw } = {}) {
             const activeRevision = revision;
             setBusy(true);
             showError('');
             try {
-                const next = await store.save(data, edit(data, Date.now()));
+                const now = Date.now();
+                const target = rewriteDraw ? storeWithDrawRename(activeRevision, rewriteDraw) : store;
+                const next = update ? await target.update((latest) => edit(latest, now))
+                    : await target.save(data, edit(data, now));
                 if (activeRevision !== revision) return;
                 data = next;
                 onSaved?.();
@@ -252,7 +440,16 @@
             }
         }
 
-        function cloudStore(uid, activeRevision) {
+        function storeWithDrawRename(activeRevision, rewriteDraw) {
+            if (!user) {
+                return O.createLocalStore({ locks, storage: localStorageWithDrawRename(storage, rewriteDraw) });
+            }
+            const path = root.MSShared.PATHS.gachaRecords(root.envAppId || 'default-app-id', user.uid);
+            const ref = root.firebaseFns.doc(root.db, ...path);
+            return cloudStore(user.uid, activeRevision, (tx) => prepareCloudDrawRename(tx, ref, rewriteDraw));
+        }
+
+        function cloudStore(uid, activeRevision, beforeTransaction) {
             const { doc, runTransaction } = root.firebaseFns;
             const appId = root.envAppId || 'default-app-id';
             const paths = root.MSShared?.PATHS;
@@ -268,6 +465,7 @@
             };
             const transact = (work) => runTransaction(root.db, async (transaction) => {
                 checkAuth();
+                const finish = await beforeTransaction?.(transaction);
                 const result = await work({
                     async get(key) {
                         const snapshot = await transaction.get(ref(key));
@@ -280,6 +478,7 @@
                     }
                 });
                 checkAuth();
+                finish?.();
                 return result;
             });
             return O.createCloudStore({
@@ -312,6 +511,7 @@
         }
 
         async function openFor(nextUser) {
+            if (unitDialog.open) unitDialog.close();
             const sequence = ++openSequence;
             if (pendingSave) {
                 ready = false;
@@ -432,6 +632,40 @@
             choice.value = '';
             renderChoices();
         });
+        editSearch.addEventListener('input', () => {
+            editSearch.setCustomValidity('');
+            editChoice.value = '';
+            renderChoices(editSearch, editChoice, !unitEdit.linking);
+        });
+        submit('unit-edit', () => {
+            const name = editSearch.value.trim();
+            if (!name) {
+                editSearch.setCustomValidity('請輸入角色名稱。');
+                editSearch.reportValidity();
+                return;
+            }
+            const { unit, selectedId, linking } = unitEdit;
+            const picked = picker.unitInput(name, editChoice.value);
+            if (linking) {
+                unitDialog.close();
+                linkUnit(unit, selectedId, picked, useRosterName.checked);
+                return;
+            }
+            const fixes = nameFixes;
+            const renameName = (value) => P.fixCharacterName(fixes, value);
+            Object.assign(unitEdit, { picked, renameName });
+            if (needsDrawRename(unit, picked.name, renameName)) {
+                editForm.hidden = true;
+                drawChoices.hidden = false;
+                $('unit-draw-sync').focus();
+            } else {
+                renameUnit(false);
+            }
+        });
+        $('unit-draw-sync').addEventListener('click', () => renameUnit(true));
+        $('unit-draw-owned').addEventListener('click', () => renameUnit(false));
+        $('unit-edit-cancel').addEventListener('click', () => unitDialog.close());
+        $('unit-draw-cancel').addEventListener('click', () => unitDialog.close());
         submit('unit-add', () => {
             save((base, now) => O.addUnit(base, accountId, {
                 ...picker.unitInput(search.value, choice.value), id: newId('u'), now
@@ -475,14 +709,17 @@
         S.initAuth(openFor).then((available) => {
             if (!available && ready) S.setStatus('local', '本機清單（登入暫時無法使用）');
         });
-        Promise.all([S.loadRoster(), S.loadNameFixes()]).then(([{ data: roster }, fixes]) => {
-            picker = createCharacterPicker(P, roster, fixes);
+        Promise.allSettled([S.loadRoster(), S.loadNameFixes()]).then(([roster, fixes]) => {
+            nameFixes = fixes.value;
+            if (roster.status === 'rejected') throw roster.reason;
+            picker = createCharacterPicker(P, roster.value.data, nameFixes);
+            rosterReady = true;
         }).catch(() => {
             const notice = $('roster-notice');
             notice.textContent = '角色名冊暫時無法讀取，仍可用自訂名稱加入。';
             notice.hidden = false;
         }).finally(() => {
-            rosterReady = true;
+            rosterLoading = false;
             renderChoices();
             render();
         });
