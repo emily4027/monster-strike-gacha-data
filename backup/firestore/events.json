@@ -1,6 +1,13 @@
 {
   "events": [
     {
+      "date": "2026-12-06",
+      "endDate": "2026-12-09",
+      "event": "2026-12月 彩獸神祭",
+      "source": "https://www.monster-strike.com.tw/news/20261205_01.html",
+      "tag": "free"
+    },
+    {
       "date": "2026-12-04",
       "endDate": "2026-12-06",
       "event": "2026-12月 水之遊宴",
@@ -1049,6 +1056,6 @@
     }
   ],
   "updatedAt": {
-    "__timestamp__": "2026-12-04T05:02:36.230Z"
+    "__timestamp__": "2026-12-06T13:00:39.366Z"
   }
 }

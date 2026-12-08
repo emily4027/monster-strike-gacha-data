@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>轉蛋資料庫 - 我的角色</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
+    <script>(function () { try { var t = localStorage.getItem('ms.shared.theme'); if (t === 'light' || t === 'dark') document.documentElement.setAttribute('data-theme', t); } catch (e) {} })();</script>
+    <link rel="stylesheet" href="/monster-strike-toolbox/theme.css">
+    <link rel="stylesheet" href="css/style.css">
+    <link rel="stylesheet" href="css/owned.css">
+</head>
+<body class="ms-page ms-has-dock">
+    <div class="container main-container ms-shell">
+        <header class="app-header ms-header owned-site-header">
+            <p class="owned-site-name">怪物彈珠轉蛋資料庫</p>
+            <div id="cloudStatus" class="cloud-status ms-auth-status" role="status">
+                <span id="statusDot" class="status-dot"></span>
+                <span id="cloudStatusText">存在這台裝置</span>
+            </div>
+            <div id="auth-container" class="ms-auth">
+                <button type="button" id="google-login-btn" class="auth-btn login ms-login-btn">
+                    <i class="bi bi-google" aria-hidden="true"></i> 登入同步我的角色
+                </button>
+                <div id="user-info" class="ms-user-chip" hidden>
+                    <img id="user-avatar" alt="" class="ms-avatar" width="32" height="32" hidden>
+                    <span id="user-display-name" class="fw-bold"></span>
+                    <button type="button" id="logout-btn" class="ms-btn ms-btn-sm ms-btn-ghost">登出</button>
+                </div>
+            </div>
+        </header>
+
+        <nav class="page-tabs" aria-label="頁面">
+            <a href="./" class="page-tab">📅 行事曆</a>
+            <a href="characters.html" class="page-tab">📖 角色</a>
+            <a href="owned.html" class="page-tab active" aria-current="page">👥 我的角色</a>
+        </nav>
+
+        <main class="owned-main" aria-labelledby="owned-title">
+            <div class="owned-intro">
+                <h1 id="owned-title">我的角色</h1>
+                <p>記下每個帳號有哪些角色，抽卡統計、果實分配都用這份。</p>
+            </div>
+            <div id="owned-success" class="owned-success" role="status"></div>
+            <p id="owned-error" role="alert" hidden></p>
+            <p id="owned-local-notice" role="status" hidden></p>
+            <button id="owned-retry" type="button" class="ms-btn" hidden>重試讀取我的角色</button>
+            <button id="owned-reset-local" type="button" class="ms-btn" hidden>下載原始資料並重置這台裝置上的角色資料</button>
+            <fieldset id="owned-editor" disabled>
+                <div class="owned-account-bar">
+                    <select id="account-select" class="form-select" aria-label="帳號"></select>
+                    <span id="account-count" class="owned-count">0 隻</span>
+                    <button type="button" id="unit-add-toggle" class="ms-btn ms-btn-primary" aria-expanded="false" aria-controls="unit-add">＋ 新增角色</button>
+                </div>
+                <p id="accounts-empty" class="owned-empty" hidden>請在下方「管理帳號」新增帳號。</p>
+                <section id="owned-units" class="owned-section" aria-label="角色格子" hidden>
+                    <form id="unit-add" class="owned-section owned-panel" hidden>
+                        <div class="owned-row">
+                            <label>角色名稱
+                                <input type="search" id="unit-name" class="form-control" placeholder="輸入名稱或形態" autocomplete="off" required>
+                            </label>
+                            <label>角色版本 <select id="unit-choice" class="form-select" required></select></label>
+                            <button type="submit" class="ms-btn ms-btn-primary">新增</button>
+                        </div>
+                        <p id="roster-notice" role="status" hidden></p>
+                    </form>
+                    <div class="owned-toolbar">
+                        <input id="unit-search" type="search" class="form-control" aria-label="搜尋我的角色" placeholder="搜尋我的角色" autocomplete="off">
+                        <button id="unit-filter" type="button" class="ms-btn" aria-haspopup="dialog">篩選</button>
+                        <select id="unit-sort" class="form-select" aria-label="排序">
+                            <option value="recent">取得時間（新→舊）</option>
+                            <option value="name">名稱</option>
+                            <option value="element">屬性</option>
+                            <option value="number">圖鑑編號</option>
+                        </select>
+                    </div>
+                    <p id="unit-count" class="owned-result-count" role="status"></p>
+                    <p id="units-empty" class="owned-empty" hidden></p>
+                    <ul id="active-units" class="owned-grid" aria-label="我的角色"></ul>
+                </section>
+                <details id="account-management" class="owned-panel owned-disclosure">
+                    <summary>管理帳號</summary>
+                    <form id="account-add" class="owned-row">
+                        <label>新帳號名稱 <input id="account-new-name" class="form-control" required></label>
+                        <button type="submit" class="ms-btn ms-btn-primary">新增帳號</button>
+                    </form>
+                    <div id="account-tools" class="owned-section" hidden>
+                        <form id="account-rename" class="owned-row">
+                            <label>目前帳號名稱 <input id="account-name" class="form-control" required></label>
+                            <button type="submit" class="ms-btn">改名</button>
+                        </form>
+                        <div class="owned-actions">
+                            <button type="button" id="account-up" class="ms-btn">往上</button>
+                            <button type="button" id="account-down" class="ms-btn">往下</button>
+                            <button type="button" id="account-trash" class="ms-btn ms-btn-danger">將帳號移到垃圾桶</button>
+                        </div>
+                    </div>
+                    <details id="account-bin" hidden>
+                        <summary>帳號垃圾桶</summary>
+                        <ul id="trashed-accounts" class="owned-list"></ul>
+                    </details>
+                </details>
+                <details id="unit-bin" class="owned-panel owned-disclosure" hidden>
+                    <summary id="unit-bin-label">角色垃圾桶（0）</summary>
+                    <p id="unit-bin-empty" class="owned-count">角色垃圾桶是空的。</p>
+                    <ul id="trashed-units" class="owned-list"></ul>
+                </details>
+            </fieldset>
+            <dialog id="filter-dialog" class="section-card owned-dialog" aria-labelledby="filter-title">
+                <form id="filter-form" class="owned-section">
+                    <h3 id="filter-title">篩選角色</h3>
+                    <fieldset class="owned-section">
+                        <legend>屬性</legend>
+                        <div class="owned-filter-elements">
+                            <button id="filter-all" type="button" class="ms-btn" aria-pressed="true">全部</button>
+                            <label><input id="filter-火" type="checkbox"> 火</label>
+                            <label><input id="filter-水" type="checkbox"> 水</label>
+                            <label><input id="filter-木" type="checkbox"> 木</label>
+                            <label><input id="filter-光" type="checkbox"> 光</label>
+                            <label><input id="filter-闇" type="checkbox"> 闇</label>
+                        </div>
+                    </fieldset>
+                    <label>狀態
+                        <select id="filter-status" class="form-select">
+                            <option value="">全部</option>
+                            <option value="unlinked">未對應角色資料庫</option>
+                            <option value="tagged">有註記</option>
+                        </select>
+                    </label>
+                    <div class="owned-actions">
+                        <button type="button" id="filter-reset" class="ms-btn">重置</button>
+                        <button type="button" id="filter-cancel" class="ms-btn ms-btn-ghost">取消</button>
+                        <button type="submit" class="ms-btn ms-btn-primary owned-action-end">套用</button>
+                    </div>
+                </form>
+            </dialog>
+            <dialog id="unit-dialog" class="section-card owned-dialog" aria-labelledby="unit-dialog-title">
+                <div class="owned-dialog-header">
+                    <h3 id="unit-dialog-title">角色詳情</h3>
+                    <button type="button" id="unit-dialog-close" class="ms-btn ms-btn-ghost" autofocus>關閉</button>
+                </div>
+                <p id="unit-dialog-current" class="owned-current-name"></p>
+                <p id="unit-dialog-error" role="alert" hidden></p>
+                <section id="unit-detail" class="owned-section">
+                    <dl class="owned-unit-info">
+                        <div><dt>屬性</dt><dd id="unit-detail-element"></dd></div>
+                        <div><dt>來源</dt><dd id="unit-detail-source"></dd></div>
+                    </dl>
+                    <form id="unit-tags-form" class="owned-row">
+                        <label>註記（用逗號分隔） <input id="unit-tags" class="form-control"></label>
+                        <button type="submit" class="ms-btn ms-btn-primary">儲存註記</button>
+                    </form>
+                    <div id="unit-link-hints" class="owned-section" hidden></div>
+                    <div class="owned-actions">
+                        <button type="button" id="unit-rename" class="ms-btn">改名</button>
+                        <button type="button" id="unit-link" class="ms-btn" hidden>對應角色資料庫</button>
+                        <button type="button" id="unit-trash" class="ms-btn ms-btn-danger owned-action-end">移到垃圾桶</button>
+                    </div>
+                </section>
+                <form id="unit-edit" class="owned-section" hidden>
+                    <label for="unit-edit-name" id="unit-edit-name-label"></label>
+                    <input type="search" id="unit-edit-name" class="form-control" placeholder="輸入名稱或形態" autocomplete="off" required>
+                    <label for="unit-edit-choice">角色版本</label>
+                    <select id="unit-edit-choice" class="form-select" required></select>
+                    <label id="unit-roster-name-label" hidden>
+                        <input type="checkbox" id="unit-roster-name"> 名字也改成角色資料庫的名稱
+                    </label>
+                    <div class="owned-actions">
+                        <button type="submit" id="unit-edit-submit" class="ms-btn ms-btn-primary"></button>
+                        <button type="button" id="unit-edit-cancel" class="ms-btn ms-btn-ghost">取消</button>
+                    </div>
+                </form>
+                <section id="unit-draw-choices" class="owned-section" hidden>
+                    <p>要如何處理這隻角色的抽卡紀錄？</p>
+                    <div class="owned-actions">
+                        <button type="button" id="unit-draw-sync" class="ms-btn ms-btn-primary">抽卡紀錄也一起改（建議）</button>
+                        <button type="button" id="unit-draw-owned" class="ms-btn ms-btn-ghost">只改我的角色</button>
+                        <button type="button" id="unit-draw-cancel" class="ms-btn ms-btn-ghost">取消</button>
+                    </div>
+                </section>
+            </dialog>
+        </main>
+    </div>
+
+    <nav class="ms-float" aria-label="其他工具與連結">
+        <div class="toolbox-menu-wrapper">
+            <div class="toolbox-items-list">
+                <a href="/monster-strike-toolbox/" class="toolbox-item toolbox-home">🏠 工具箱首頁</a>
+                <a href="/monster-strike-toolbox/fruit-assign/" class="toolbox-item">🍎 果實分配</a>
+                <a href="/monster-strike-toolbox/gacha/" class="toolbox-item">📊 抽卡統計</a>
+                <a href="/monster-strike-toolbox/bond/" class="toolbox-item">🤝 羈絆場次工具</a>
+            </div>
+            <button type="button" class="toolbox-main-btn" aria-haspopup="true" aria-expanded="false">
+                <i class="bi bi-tools" aria-hidden="true"></i> 工具箱
+            </button>
+        </div>
+        <a href="https://github.com/emily4027/monster-strike-gacha-data" target="_blank" rel="noopener" class="github-project-link">
+            <i class="bi bi-github" aria-hidden="true"></i> GitHub
+        </a>
+    </nav>
+
+    <script type="module" src="js/firebase.js"></script>
+    <script src="pools.js" defer></script>
+    <script src="roster.js" defer></script>
+    <script src="/monster-strike-toolbox/shared/shared.js" defer></script>
+    <script src="/monster-strike-toolbox/shared/owned.js" defer></script>
+    <script src="/monster-strike-toolbox/gacha/notes.js" defer></script>
+    <script src="js/common.js" defer></script>
+    <script src="js/owned-view.js" defer></script>
+    <script src="js/owned-page.js" defer></script>
+</body>
+</html>

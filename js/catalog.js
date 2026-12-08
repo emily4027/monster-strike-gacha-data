@@ -3,13 +3,13 @@
 // 瀏覽器：window.Catalog；Node (測試)：require('./js/catalog.js')
 //
 // 這裡只「讀」抽卡統計的紀錄，絕對不寫入。
-// 解析規則必須和果實分配一致 (monster-strike-fruit-assign/script.js 的
+// 解析規則必須和果實分配一致 (monster-strike-toolbox/fruit-assign/script.js 的
 // parseGachaCharacters、CHARACTER_TAG_RE、baseNameOf)，三邊解析方式不同會對不起來。
 // =====================================================
 (function (root) {
     'use strict';
 
-    const { poolKey, baseCharacterName, isSpecialLimitedPool, poolSourceDate, eventMonth } = (typeof module !== 'undefined' && module.exports) ? require('../pools.js') : root.CharacterPools;
+    const { poolKey, baseCharacterName, characterKey, lookupCharacter, isSpecialLimitedPool, poolSourceDate, eventMonth } = (typeof module !== 'undefined' && module.exports) ? require('../pools.js') : root.CharacterPools;
     const Roster = (typeof module !== 'undefined' && module.exports) ? require('../roster.js') : root.Roster;
 
     // 修正名稱時用名冊的正式名稱，其次用屬性表或剛標成常駐的寫法。
@@ -105,13 +105,14 @@
     //   options.account：只看某個帳號 (省略 = 全部帳號合計)
     //   options.tags：只算這些活動類型 (省略或空陣列 = 全部)
     //   options.rename：角色名稱 → 修正後的名稱 (管理員的名稱修正，只影響顯示)
+    //   options.index：角色名冊索引，同一個角色的各種名稱合併成一張卡
     // 回傳 [{ name, total, lastDate, oldNames: [被修正成這個名稱的原名稱], accounts: [{ account, count, entries: [{ date, event, tag, count, rawName }] }] }]
     function buildCatalog(records, options = {}) {
         const aliasMap = options.aliasMap || new Map();
         const rename = typeof options.rename === 'function' ? options.rename : (n) => n;
         const onlyAccount = options.account ? normalizeName(options.account) : '';
         const tags = Array.isArray(options.tags) && options.tags.length > 0 ? options.tags : null;
-        const byName = new Map();
+        const byCharacter = new Map();
 
         (records || []).forEach((r) => {
             if (!isValidRecord(r) || SKIP_TAGS.includes(r.tag)) return;
@@ -126,13 +127,15 @@
             parseGachaCharacters(r.notes).forEach(({ name: raw, count }) => {
                 const rawName = baseNameOf(raw);
                 if (!rawName) return;
-                const name = rename(rawName) || rawName;
-                let entry = byName.get(name);
+                const fixed = rename(rawName) || rawName;
+                const key = characterKey?.(options.index, rawName, fixed) ?? fixed;
+                let entry = byCharacter.get(key);
                 if (!entry) {
+                    const name = key !== fixed ? lookupCharacter(options.index, rawName).name : fixed;
                     entry = { name, total: 0, lastDate: '', oldNames: new Set(), accounts: new Map() };
-                    byName.set(name, entry);
+                    byCharacter.set(key, entry);
                 }
-                if (rawName !== name) entry.oldNames.add(rawName);
+                if (rawName !== fixed) entry.oldNames.add(rawName);
                 entry.total += count;
                 if (date > entry.lastDate) entry.lastDate = date;
 
@@ -146,7 +149,7 @@
             });
         });
 
-        return [...byName.values()].map((e) => ({
+        return [...byCharacter.values()].map((e) => ({
             name: e.name,
             total: e.total,
             lastDate: e.lastDate,
@@ -310,16 +313,16 @@
         return null;
     }
 
-    // 好幾筆紀錄的「獲得角色」→ 角色名稱 → 數量 (拿掉註記與同名編號、套用名稱修正)
+    // 好幾筆紀錄的「獲得角色」→ 角色比對鍵 → 數量 (預設用去掉註記與同名編號、套用名稱修正後的名稱)
     //   行事曆的活動詳細用這個標出卡池裡抽到了哪些角色
-    function charactersInNotes(notesList, rename) {
+    function charactersInNotes(notesList, rename, keyOf = (name, fixed) => fixed) {
         const fix = typeof rename === 'function' ? rename : (n) => n;
         const counts = new Map();
         (notesList || []).forEach((notes) => parseGachaCharacters(notes).forEach(({ name: raw, count }) => {
             const base = baseNameOf(raw);
             if (!base) return;
-            const name = fix(base) || base;
-            counts.set(name, (counts.get(name) || 0) + count);
+            const key = keyOf(base, fix(base) || base);
+            counts.set(key, (counts.get(key) || 0) + count);
         }));
         return counts;
     }

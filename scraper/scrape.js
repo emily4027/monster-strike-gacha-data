@@ -15,7 +15,7 @@ const { SITE, parseNewsList, parseArticle, mergeEvents, fillEndDates } = require
 const { extractPoolData } = require('./pool-parse.js');
 
 const NEWS_URL = `${SITE}/news/`;
-const FALLBACK_EVENTS_URL = 'https://emily4027.github.io/monster-strike-gacha/events.json';
+const FALLBACK_EVENTS_URL = 'https://emily4027.github.io/monster-strike-toolbox/gacha/events.json';
 const LOG_FILE = path.join(__dirname, 'log.md');
 // 處理過的轉蛋公告網址。活動被管理員刪掉後，公告還在列表上也不會再加回去
 const SEEN_FILE = path.join(__dirname, 'seen.json');

@@ -89,6 +89,7 @@ document.addEventListener('DOMContentLoaded', () => {
     // 3. 資料整理 (讀取在 common.js)
     // =====================================================
     const fixedName = (name) => resolveName(nameFixes, name);
+    const currentRosterIndex = () => buildCharacterIndex(roster?.data, { fixes: nameFixes });
 
     // 名冊角色的搜尋資料 (只供搜尋顯示，不影響名稱比對)：別名、各形態的名稱與譯名、圖鑑編號
     function searchInfo(c) {
@@ -103,7 +104,8 @@ document.addEventListener('DOMContentLoaded', () => {
     // 疑似相同：用修正後的名稱比對，管理員標成「不同角色」的不再提示
     function updateSimilar() {
         similarMap = new Map();
-        findSimilarNames(buildCatalog(records, { rename: fixedName }).map((e) => e.name)).forEach((others, name) => {
+        const list = buildCatalog(records, { rename: fixedName, index: currentRosterIndex() });
+        findSimilarNames(list.map((e) => e.name)).forEach((others, name) => {
             const left = others.filter((o) => !isDistinct(nameFixes, name, o));
             if (left.length > 0) similarMap.set(name, left);
         });
@@ -231,9 +233,9 @@ document.addEventListener('DOMContentLoaded', () => {
     function render() {
         if (editMode) { renderRoster(); return; }
         const account = els.account.value;
-        const all = buildCatalog(records, { aliasMap, account, tags: selectedTags(), rename: fixedName });
+        const rosterIndex = currentRosterIndex();
+        const all = buildCatalog(records, { aliasMap, account, tags: selectedTags(), rename: fixedName, index: rosterIndex });
         const mode = els.sort.value;
-        const rosterIndex = buildCharacterIndex(roster?.data, { fixes: nameFixes });
         const debutOf = mode === 'debut' ? buildDebutLookup(pools, roster?.data) : null;
         const fullById = new Map((roster?.data?.characters || []).filter((c) => c.id).map((c) => [c.id, c]));
         all.forEach((e) => {
@@ -514,6 +516,7 @@ document.addEventListener('DOMContentLoaded', () => {
     function setRoster(next) {
         roster = next;
         rosterSimilar = null;
+        updateSimilar();
         els.rosterNames.replaceChildren(...next.data.characters.map((c) => {
             const o = el('option');
             o.value = c.name;
@@ -594,7 +597,8 @@ document.addEventListener('DOMContentLoaded', () => {
             inPool: (n) => inPoolKeys.has(poolKey(n)),
             similarOf: rosterSimilar,
             conflicts: [...(roster.conflicts || []), ...poolConflicts],
-            recordNames: buildCatalog(records, { rename: fixedName }).map((e) => e.name).filter((n) => !isOutsideRoster(n))
+            recordNames: buildCatalog(records, { rename: fixedName, index: currentRosterIndex() })
+                .map((e) => e.name).filter((n) => !isOutsideRoster(n))
         });
         const isIssue = (r) => r.issues.some((i) => i.type !== 'pending');
         const byFilter = !filter ? rows
