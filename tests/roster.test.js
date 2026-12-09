@@ -6,7 +6,7 @@ const path = require('node:path');
 const R = require('../roster.js');
 const { readPools } = require('../pools.js');
 const { formatPoolsJson } = require('../scraper/pool-parse.js');
-const { applyPools } = require('../scraper/apply-pools.js');
+const { applyPools, canAutoMerge } = require('../scraper/apply-pools.js');
 
 const read = (name) => fs.readFileSync(path.join(__dirname, '..', name), 'utf8').replace(/\r\n/g, '\n');
 const ROSTER = () => ({ characters: [
@@ -109,6 +109,22 @@ test('套用卡池資料：沒有公告時檔案不變；新名稱編新的編�
     assert.deepEqual(added.chars, ['c0001', 'c0002', 'c0005']);
     assert.equal(JSON.parse(out.rosterText).characters.find((c) => c.id === 'c0005').name, '全新角色');
     assert.match(out.report, /c0005 全新角色/);
+});
+
+test('卡池自動合併：只有沒新名字、沒要確認的變動才直接合併', () => {
+    assert.equal(canAutoMerge({ changes: 2, added: 0, flags: 0, regulars: 0, newElementNames: 0 }), true);
+    assert.equal(canAutoMerge({ changes: 2, added: 0, flags: 0, regulars: 0, newElementNames: 1 }), false);   // 屬性表多了名字
+    assert.equal(canAutoMerge({ changes: 0, added: 0, flags: 0, regulars: 0 }), false);   // 沒變動
+    assert.equal(canAutoMerge({ changes: 2, added: 1, flags: 0, regulars: 0 }), false);   // 新角色
+    assert.equal(canAutoMerge({ changes: 2, added: 0, flags: 1, regulars: 0 }), false);   // 要確認
+    assert.equal(canAutoMerge({ changes: 2, added: 0, flags: 0, regulars: 1 }), false);   // 新常駐名稱
+    const roster = ROSTER();
+    const pools = R.poolsToIds({ pools: [{ pool: '作品A', kind: 'collab', match: ['2026-05月+作品A'], chars: ['瑪娜'] }] }, roster).pools;
+    const X = require('../scraper/pool-parse.js');
+    const html = '<h3>「世代 2019」轉蛋活動</h3><table><tbody><tr><th>「世代 2019」限定角色</th></tr><tr><td>瑪娜　全新角色</td></tr></tbody></table>';
+    const out = applyPools({ pools, roster, overrides: {}, items: [{ event: { event: '2026-11月 世代 2019', date: '2026-11-10', tag: 'honke', source: 'https://www.monster-strike.com.tw/news/x.html' }, data: X.extractPoolData(html) }] });
+    assert.equal(canAutoMerge(out), false);
+    assert.equal(typeof out.regulars, 'number');
 });
 
 // ---- 管理員的修改檔 ----
@@ -354,6 +370,20 @@ test('卡池 PR：公告屬性欄的名冊以外角色寫進 elements.json，進
     const r = JSON.parse(out.rosterText);
     assert.deepEqual(r.characters.map((c) => [c.id, c.name, c.element]), [['c0001', '洛基', '闇'], ['c0010', '新卡池角色', '火']]);
     assert.deepEqual(JSON.parse(out.elementsText).elements, { '一休': '闇', '常駐甲': '水' });
+});
+
+test('卡池自動合併：卡池只是既有角色，但公告帶進新的常駐名稱（有屬性）也不自動合併', () => {
+    const roster = { lastId: 'c0009', characters: [{ id: 'c0001', name: '洛基' }] };
+    const pools = { pools: [{ pool: 'A', kind: 'limited', chars: ['c0001'] }], names: { c0001: '洛基' } };
+    const items = (elementOf) => [{ event: { event: '2026-12月 A', date: '2026-12-01', tag: 'honke', source: 's' },
+        data: { limited: [{ header: '「A」限定角色', poolName: 'A', names: ['洛基'] }], elements: {}, elementOf, elementOfLow: {}, collab: [] } }];
+    const withNew = applyPools({ pools, roster, elements: { elements: { '一休': '闇' } }, overrides: {}, items: items({ '常駐甲': '水', '洛基': '闇' }) });
+    assert.ok(withNew.changes > 0);
+    assert.equal(withNew.newElementNames, 1);
+    assert.equal(canAutoMerge(withNew), false);
+    const plain = applyPools({ pools, roster, elements: { elements: { '一休': '闇' } }, overrides: {}, items: items({ '洛基': '闇' }) });
+    assert.ok(plain.changes > 0);
+    assert.equal(canAutoMerge(plain), true);
 });
 
 test('名冊以外的角色：列出屬性表和剛標成常駐的名稱，名冊有的 (別名、形態、還沒編號的) 不列', () => {

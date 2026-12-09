@@ -1,7 +1,7 @@
 # 每天台灣時間中午 12:00 (UTC 04:00) 抓官網的轉蛋公告：
 #   1. 新的轉蛋活動加進 Firestore 的活動清單 shared/events (直接寫入，只新增不覆蓋)
 #   2. 管理員在角色頁編輯模式做的修改 (shared/roster) 寫回 characters.json 和 pools.json (直接 commit)
-#   3. 公告裡的卡池角色整理成 pools.json 的變動，開 PR 給管理員確認 (分支 pools-update)
+#   3. 公告裡的卡池角色整理成 pools.json 的變動：沒有新名字、沒有要確認的事就直接推到 main；否則開 PR 給管理員確認 (分支 pools-update)
 # GitHub 的排程常會晚幾分鐘到幾十分鐘才執行。也可以在 Actions 頁面手動執行 (Run workflow)，
 # 手動執行時勾選「歷史卡池回補」會改成從官網公告列表往回翻，補齊過去各期的卡池 (只開 PR，不改活動清單)；
 # 勾選「補上舊活動的公告連結」會把 scraper/fill-events.json 的結束日與公告連結補進活動清單 (一次性，只補空的欄位)。

@@ -1,8 +1,9 @@
 // 把 scrape.js / backfill.js 存下來的卡池資料套用到 pools.json 和角色名冊 (characters.json)，並寫出 PR 說明用的 Markdown。
 //
-// 執行：node scraper/apply-pools.js <卡池資料.json> <說明.md>
+// 執行：node scraper/apply-pools.js <卡池資料.json> <說明.md> [摘要.json]
 //   卡池資料：{ items: [{ event, data }], flags?: [{ event, source, message }] }
 //   檔案有變動才會改寫；說明是空的代表沒有任何變動或需要確認的事
+//   摘要 (選填)：{ changes, added, flags, regulars, newElementNames, autoMerge }，pool-pr.sh 用 autoMerge 決定直接合併還是開 PR
 // GitHub Actions 會在 pools-update 分支上執行這支程式，再開 PR 給管理員確認 (見 scraper/pool-pr.sh)。
 //
 // pools.json 的 chars 是名冊的編號。pool-parse.js 內部用名稱比對，所以這裡讀檔時把編號換成名稱、
@@ -58,6 +59,9 @@ function applyPools({ pools, roster, elements, overrides, items, flags }) {
     result.flags.push(...merged.flags, ...(Array.isArray(flags) ? flags : []));
 
     const added = [...converted.added, ...withElements.added];
+    // 屬性表多出來的名稱 (含公告屬性欄帶進來的)：用套用前的屬性表比，自動合併時當成新名字
+    const finalTable = { ...moved.table, ...Object.fromEntries(regulars.map((name) => [name, ''])) };
+    const newElementNames = Object.keys(finalTable).filter((name) => !Object.prototype.hasOwnProperty.call(table, name));
     const lines = [];
     if (added.length) {
         lines.push('### 角色名冊', '', `- 新角色 ${added.length} 個（characters.json 編了新的編號；如果其實是既有角色的另一種寫法，請不要 Merge，告訴 Claude 是哪一隻）`);
@@ -69,9 +73,9 @@ function applyPools({ pools, roster, elements, overrides, items, flags }) {
     return {
         poolsText: formatPoolsJson(converted.pools),
         rosterText: R.formatRoster(moved.data),
-        elementsText: formatElements({ ...(elements || {}), elements: { ...moved.table, ...Object.fromEntries(regulars.map((name) => [name, ''])) } }),
+        elementsText: formatElements({ ...(elements || {}), elements: finalTable }),
         report: describePoolChanges(result) + (lines.length ? lines.join('\n') + '\n' : ''),
-        changes: result.changes.length, added: added.length, flags: result.flags.length
+        changes: result.changes.length, added: added.length, flags: result.flags.length, regulars: regulars.length, newElementNames: newElementNames.length
     };
 }
 
@@ -84,7 +88,7 @@ function formatElements(data) {
 }
 
 function main() {
-    const [itemsFile, reportFile] = process.argv.slice(2);
+    const [itemsFile, reportFile, summaryFile] = process.argv.slice(2);
     if (!itemsFile || !reportFile) {
         console.error('用法：node scraper/apply-pools.js <卡池資料.json> <說明.md>');
         process.exit(1);
@@ -105,8 +109,14 @@ function main() {
     if (out.rosterText !== rosterBefore) fs.writeFileSync(ROSTER_FILE, out.rosterText);
     if (out.elementsText !== elementsBefore) fs.writeFileSync(ELEMENTS_FILE, out.elementsText);
     fs.writeFileSync(reportFile, out.report);
+    if (summaryFile) fs.writeFileSync(summaryFile, JSON.stringify({ changes: out.changes, added: out.added, flags: out.flags, regulars: out.regulars, newElementNames: out.newElementNames, autoMerge: canAutoMerge(out) }));
     console.log(`卡池：變動 ${out.changes} 筆，新角色 ${out.added} 個，需要確認 ${out.flags} 項`);
 }
 
 if (require.main === module) main();
-module.exports = { applyPools, formatElements };
+// 可以不經管理員確認直接合併：沒有新角色、沒有新的常駐名稱、沒有需要確認的事 (2026-12-10 使用者決定)
+function canAutoMerge(out) {
+    return out.changes > 0 && out.added === 0 && out.regulars === 0 && out.newElementNames === 0 && out.flags === 0;
+}
+
+module.exports = { applyPools, formatElements, canAutoMerge };

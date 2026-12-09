@@ -4,6 +4,10 @@
 格式參考 [Keep a Changelog](https://keepachangelog.com/zh-TW/1.1.0/)。
 版本號依 [語意化版本](https://semver.org/lang/zh-TW/)；每次發版打 tag `v<版本>`。
 
+## [1.18.0] - 2026-12-10
+
+- 卡池自動合併：每日爬蟲的卡池變動若沒有新角色、沒有新常駐／屬性表名稱、沒有需要確認的事，直接寫進 main 不開 PR；有任一項照舊開 PR 給管理員。已有開著的卡池 PR、或名冊寫回留下未提交修改時也照舊開 PR。回滾到上一版 1.17.1。
+
 ## [1.17.1] - 2026-12-07
 
 - 抽卡統計併入工具箱 repo，連結改為 https://emily4027.github.io/monster-strike-toolbox/gacha/；回滾到上一版 1.17.0。

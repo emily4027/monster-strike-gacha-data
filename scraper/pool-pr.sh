@@ -6,6 +6,7 @@
 #   replace (歷史回補)：已經有開著的卡池 PR 時，從最新的 main 重做整個分支，PR 標題和說明換成這次的內容
 #   沒有開著的 PR：從 main 重新建立分支 (被關掉的 PR 裡的變動不會跑回來)
 #   三份檔 (pools.json、characters.json、elements.json) 都沒變動、但有需要手動處理的事：開一個 issue
+#   每天的爬蟲、沒有開著的 PR，且這次沒有新角色、新常駐名稱、需要確認的事：直接推到 main，不開 PR (2026-12-10 使用者決定)
 # 需要環境變數 GH_TOKEN，以及 repo 設定「Allow GitHub Actions to create and approve pull requests」
 set -euo pipefail
 
@@ -16,6 +17,7 @@ BRANCH="pools-update"
 TODAY="$(TZ=Asia/Taipei date +%F)"
 REPORT="${RUNNER_TEMP:-/tmp}/pool-report.md"
 BODY="${RUNNER_TEMP:-/tmp}/pool-body.md"
+SUMMARY="${RUNNER_TEMP:-/tmp}/pool-summary.json"
 
 if [ ! -s "$ITEMS" ]; then
   echo "沒有卡池資料"
@@ -43,7 +45,11 @@ else
   git checkout -B "$BRANCH" origin/main
 fi
 
-node scraper/apply-pools.js "$ITEMS" "$REPORT"
+# 工作區有前面步驟留下沒提交的名冊修改 (例：名冊寫回的測試失敗)，就不直接合併，免得一起推上 main
+CLEAN=""
+if [ -z "$(git status --porcelain -- pools.json characters.json elements.json)" ]; then CLEAN=1; fi
+
+node scraper/apply-pools.js "$ITEMS" "$REPORT" "$SUMMARY"
 if [ ! -s "$REPORT" ]; then
   echo "卡池沒有變動"
   exit 0
@@ -61,6 +67,29 @@ fi
 
 git add pools.json characters.json elements.json
 git commit -m "卡池：依官網公告更新 ($TODAY)"
+
+# 沒有新名字、沒有要確認的事：直接合併進 main (說明附在 commit 裡)；推不上去 (main 剛好有新 commit) 就照舊開 PR
+if [ -n "$CLEAN" ] && [ -z "$PR" ] && [ "$MODE" = "append" ] && node -e 'process.exit(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).autoMerge ? 0 : 1)' "$SUMMARY"; then
+  git commit --amend --quiet -F - <<MSG
+卡池：依官網公告更新 ($TODAY，自動合併)
+
+沒有新角色、沒有需要確認的事，直接合併。
+
+$(cat "$REPORT")
+MSG
+  if git push origin HEAD:main; then
+    echo "卡池變動沒有新名字，已直接合併進 main"
+    exit 0
+  fi
+  # 推不上去：重查一次 PR，這段時間有人開了卡池 PR 就不動它，這次失敗 (讀過的公告不記，下次重跑會接在 PR 後面)
+  PR="$(gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number // empty')"
+  if [ -n "$PR" ]; then
+    echo "::error::直接合併進 main 失敗，且已有開著的卡池 PR #$PR；這次的變動下次執行會重試"
+    exit 1
+  fi
+  echo "::warning::直接合併進 main 失敗，改開 PR"
+fi
+
 git push --force origin "$BRANCH"   # 分支只有爬蟲在用
 
 new_body() {
