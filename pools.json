@@ -126,6 +126,7 @@
     {"pool": "激獸神祭", "kind": "limited", "match": ["激獸神祭", "=世足激獸神"], "months": ["2026-07"], "source": "https://www.monster-strike.com.tw/news/20260702_wc.html", "chars": ["c0215", "c0216", "c0217", "c0218", "c0220", "c0221", "c0222", "c0223", "c0224", "c0225", "c0226", "c0911", "c0912"]},
     {"pool": "激獸神祭", "kind": "limited", "match": ["激獸神祭"], "months": ["2026-08"], "source": "https://www.monster-strike.com.tw/news/20260702_wc.html", "chars": ["c0215", "c0216", "c0217", "c0218", "c0220", "c0221", "c0222", "c0223", "c0224", "c0225", "c0226"]},
     {"pool": "激獸神祭", "kind": "limited", "match": ["激獸神祭"], "months": ["2026-09", "2026-10", "2026-11"], "source": "https://www.monster-strike.com.tw/news/20260911_02.html", "chars": ["c0215", "c0216", "c0217", "c0218", "c0219", "c0220", "c0221", "c0222", "c0223", "c0224", "c0225", "c0226"]},
+    {"pool": "激獸神祭", "kind": "limited", "match": ["激獸神祭"], "months": ["2026-12"], "source": "https://www.monster-strike.com.tw/news/20261210_01.html", "chars": ["c0215", "c0216", "c0989", "c0217", "c0218", "c0219", "c0220", "c0221", "c0222", "c0223", "c0224", "c0225", "c0226"]},
     {"pool": "彩獸神祭", "kind": "limited", "source": "https://www.monster-strike.com.tw/tips/20260609_ch.html", "chars": ["c0240", "c0241"]},
     {"pool": "彩獸神祭", "kind": "limited", "months": ["2026-08"], "source": "https://www.monster-strike.com.tw/news/20260807_01.html", "chars": ["c0240", "c0241"]},
     {"pool": "彩獸神祭", "kind": "limited", "months": ["2026-11", "2026-12"], "source": "https://www.monster-strike.com.tw/news/20261106_01.html", "chars": ["c0240", "c0241", "c0242"]},
@@ -725,6 +726,7 @@
     "c0933": "莉莎・霍克愛＆羅伊・馬斯坦古",
     "c0986": "厄莉絲α",
     "c0987": "莉莉涅薇α",
-    "c0988": "璐璐涅薇α"
+    "c0988": "璐璐涅薇α",
+    "c0989": "絲卡蕾特"
   }
 }
