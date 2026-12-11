@@ -112,9 +112,11 @@ function findGachaName(title, text) {
 
 const COLLAB_RE = /×\s*怪物彈珠|怪物彈珠\s*×|合作/;
 const FREE_RE = /免費|登入|無料/;
+// 標題只看「免費 10 連／免費轉蛋」這類寫法；「網路商店免費贈送獸神玉」之類的贈品不算 (2026-12 彩獸神祭被誤標免費)
+const FREE_TITLE_RE = /(免費|無料)\s*(\d+\s*連|轉蛋|抽|單抽|十連)|登入.{0,6}(轉蛋|抽)/;
 function guessTag(title, name) {
     if (COLLAB_RE.test(title)) return 'collab';
-    if (FREE_RE.test(title) || FREE_RE.test(name)) return 'free';
+    if (FREE_TITLE_RE.test(title) || FREE_RE.test(name)) return 'free';
     return 'honke';
 }
 

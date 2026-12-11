@@ -60,6 +60,9 @@ test('標籤判斷', () => {
     assert.equal(P.guessTag('【怪物彈珠×黃泉使者】', '黃泉使者'), 'collab');
     assert.equal(P.guessTag('登入就送！免費10連', '免費10連轉蛋'), 'free');
     assert.equal(P.guessTag('「彩獸神祭」11月7日', '彩獸神祭'), 'honke');
+    assert.equal(P.guessTag('怪物彈珠網路商店免費贈送10個真獸神玉！　「彩獸神祭」12月6日震撼登場！', '彩獸神祭'), 'honke');
+    assert.equal(P.guessTag('每日1次免費轉蛋登場', '新春轉蛋'), 'free');
+    assert.equal(P.guessTag('登入就能抽！', '感謝轉蛋'), 'free');
 });
 
 test('解析公告：轉蛋活動', () => {
