@@ -1,12 +1,51 @@
 {
   "adds": [],
-  "chars": {},
+  "chars": {
+    "c0986": {
+      "base": {
+        "id": "c0986",
+        "name": "厄莉絲α",
+        "new": true
+      },
+      "id": "c0986",
+      "name": "厄莉絲α"
+    },
+    "c0987": {
+      "base": {
+        "id": "c0987",
+        "name": "莉莉涅薇α",
+        "new": true
+      },
+      "id": "c0987",
+      "name": "莉莉涅薇α"
+    },
+    "c0988": {
+      "base": {
+        "id": "c0988",
+        "name": "璐璐涅薇α",
+        "new": true
+      },
+      "id": "c0988",
+      "name": "璐璐涅薇α"
+    },
+    "c0989": {
+      "base": {
+        "element": "火",
+        "id": "c0989",
+        "name": "絲卡蕾特",
+        "new": true
+      },
+      "element": "火",
+      "id": "c0989",
+      "name": "絲卡蕾特"
+    }
+  },
   "distinct": [],
   "merged": {},
   "pools": [],
   "regulars": [],
   "unpools": [],
   "updatedAt": {
-    "__timestamp__": "2026-11-30T15:02:20.769Z"
+    "__timestamp__": "2026-12-11T13:46:24.097Z"
   }
 }
