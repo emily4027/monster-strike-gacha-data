@@ -1,6 +1,13 @@
 {
   "events": [
     {
+      "date": "2026-12-14",
+      "endDate": "2026-12-16",
+      "event": "2026-12月 火焰之星",
+      "source": "https://www.monster-strike.com.tw/news/20261213_01.html",
+      "tag": "honke"
+    },
+    {
       "date": "2026-12-11",
       "endDate": "2026-12-14",
       "event": "2026-12月 激獸神祭",
@@ -1070,6 +1077,6 @@
     }
   ],
   "updatedAt": {
-    "__timestamp__": "2026-12-10T19:22:33.143Z"
+    "__timestamp__": "2026-12-13T18:55:40.844Z"
   }
 }
