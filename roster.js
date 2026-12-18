@@ -36,10 +36,10 @@
     const ID_RE = /^c\d{4,}$/;
     const ELEMENT_RE = /^[火水木光闇]$/;
     // 類別：由管理員指定。期間限定在卡池裡也套用 (祭典裡的特別造型標「期間限定：激獸神祭」)；其他只在角色不屬於任何卡池時才用
-    // 名冊只放這三種 (★6)；常駐等其他角色在 elements.json
+    // 名冊只放這三種 (★6 限定、期間限定，★5、★6 合作)；常駐等其他角色在 elements.json
     const KINDS = { limited: '限定', period: '期間限定', collab: '合作' };
     const FORMS = ['進化前', '獸神化前', '真獸神化前', '進化', '神化', '獸神化', '獸神化・改', '真獸神化'];
-    const NOTE = '角色名冊：只放 ★6 的限定、期間限定、合作 (轉蛋) 角色；常駐、★5、合作禮包等其他角色的屬性在 elements.json。id：內部編號，編了就不改、不重複使用 (lastId：用過的最大編號，移出名冊的角色編號也不再使用)，pools.json 的 chars 寫的是這個編號。name：台版官網的寫法。no：轉蛋抽到的這個形態在遊戲裡的圖鑑編號。element：屬性 (火水木光闇)，網頁用來替名稱上色。kind：類別 (limited 限定 / period 期間限定 / collab 合作)。期間限定在卡池裡也套用 (祭典裡的特別造型)，其他只在角色不屬於任何卡池時才用。new：爬蟲新編的編號，管理員還沒確認。aliases：同一隻角色的其他寫法。poolAliases：只在那個卡池才算這隻角色的寫法 { 卡池名稱: [寫法] }。forms：各形態 [{ no: 遊戲的圖鑑編號, name: 名稱, form: 形態, tr: 自己翻譯的形態全名 (非官方寫法，只供顯示與搜尋，不參與名稱比對) }]，依進化順序排。distinct：名稱只差一個字、確認是不同角色的兩隻。平常在角色頁的編輯模式修改 (爬蟲每天寫回這個檔案)；爬蟲讀到卡池裡名冊沒有的名稱時會編新的編號，已經有的資料不會被爬蟲覆蓋。';
+    const NOTE = '角色名冊：只放 ★6 的限定、期間限定，以及 ★5、★6 的合作 (轉蛋) 角色；常駐、本家 ★5、★4、合作禮包等其他角色的屬性在 elements.json。id：內部編號，編了就不改、不重複使用 (lastId：用過的最大編號，移出名冊的角色編號也不再使用)，pools.json 的 chars 寫的是這個編號。name：台版官網的寫法。no：轉蛋抽到的這個形態在遊戲裡的圖鑑編號。element：屬性 (火水木光闇)，網頁用來替名稱上色。kind：類別 (limited 限定 / period 期間限定 / collab 合作)。期間限定在卡池裡也套用 (祭典裡的特別造型)，其他只在角色不屬於任何卡池時才用。new：爬蟲新編的編號，管理員還沒確認。aliases：同一隻角色的其他寫法。poolAliases：只在那個卡池才算這隻角色的寫法 { 卡池名稱: [寫法] }。forms：各形態 [{ no: 遊戲的圖鑑編號, name: 名稱, form: 形態, tr: 自己翻譯的形態全名 (非官方寫法，只供顯示與搜尋，不參與名稱比對) }]，依進化順序排。distinct：名稱只差一個字、確認是不同角色的兩隻。平常在角色頁的編輯模式修改 (爬蟲每天寫回這個檔案)；爬蟲讀到卡池裡名冊沒有的名稱時會編新的編號，已經有的資料不會被爬蟲覆蓋。';
 
     const listOf = (data) => (data && Array.isArray(data.characters) ? data.characters : []);
     const clean = (s) => (typeof s === 'string' ? s.trim() : '');
@@ -215,8 +215,8 @@
         return { data: roster, table: nextTable };
     }
 
-    // 公告讀到的屬性寫回：名冊有的角色補上屬性 (已經有的不覆蓋)；名冊沒有的 (常駐、★5、合作禮包…) 寫進屬性表，不編號。
-    //   名冊只放 ★6 的限定、期間限定、合作 (轉蛋) 角色，這些都會從卡池進來。
+    // 公告讀到的屬性寫回：名冊有的角色補上屬性 (已經有的不覆蓋)；名冊沒有的 (常駐、本家 ★5、★4、合作禮包…) 寫進屬性表，不編號。
+    //   名冊只放 ★6 的限定、期間限定，★5、★6 的合作 (轉蛋) 角色，這些都會從卡池進來。
     //   table：elements.json 的 elements ({ 名稱: 屬性 })。回傳 { data, table, added: [] (相容，永遠是空的), others: 寫進屬性表的數量, filled }
     function applyElements(data, elements, table) {
         let roster = { ...data, characters: listOf(data).map((c) => ({ ...c })) };
@@ -1196,7 +1196,7 @@
             const key = poolKey(name);
             if (!key || seen.has(key) || byKey.has(key)) return;
             seen.add(key);
-            rows.push({ character: { id: '', name: clean(name), missing: true }, issues: [{ type: 'missing', text: '抽卡紀錄裡有這個名稱，名冊和屬性表都沒有（★6 限定／期間限定／合作就加進名冊；常駐、★5、合作禮包就標成常駐；打錯字用名稱修正）' }] });
+            rows.push({ character: { id: '', name: clean(name), missing: true }, issues: [{ type: 'missing', text: '抽卡紀錄裡有這個名稱，名冊和屬性表都沒有（★6 限定／期間限定、★5／★6 合作就加進名冊；常駐、本家 ★5、★4、合作禮包就標成常駐；打錯字用名稱修正）' }] });
         });
         const rank = (r) => {
             const ranks = r.issues.map((i) => ISSUE_ORDER.indexOf(i.type)).filter((i) => i >= 0);

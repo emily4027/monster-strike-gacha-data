@@ -8,7 +8,7 @@
 //
 // pools.json 的 chars 是名冊的編號。pool-parse.js 內部用名稱比對，所以這裡讀檔時把編號換成名稱、
 // 寫檔時換回編號；名冊沒有的名稱 (新角色) 在寫檔時編新的編號。屬性也記在名冊裡。
-// 名冊只放卡池裡的角色 (★6 的限定、期間限定、合作)；公告屬性欄的其他角色 (常駐、★5、合作禮包…) 只寫進屬性表 elements.json。
+// 名冊只放卡池裡的角色 (★6 的限定、期間限定，★5、★6 的合作)；公告屬性欄的其他角色 (常駐、★4、合作禮包…) 只寫進屬性表 elements.json。
 'use strict';
 
 const fs = require('fs');
@@ -79,8 +79,8 @@ function applyPools({ pools, roster, elements, overrides, items, flags }) {
     };
 }
 
-// elements.json：名冊以外的角色 (常駐、★5、合作禮包…) 的屬性，只用來替名稱上色、認得抽卡紀錄裡的名稱。屬性不知道時是 ""
-const ELEMENTS_NOTE = '名冊以外的角色 (常駐、★5、合作禮包…) 的屬性：{ 名稱: 屬性 (火水木光闇，不知道時是空字串) }。網頁用來替名稱上色、認得抽卡紀錄裡的名稱；爬蟲從公告的屬性欄補上，角色頁編輯模式標成常駐的名稱也寫在這裡。名冊 (characters.json) 只放 ★6 的限定、期間限定、合作 (轉蛋) 角色。';
+// elements.json：名冊以外的角色 (常駐、本家 ★5、★4、合作禮包…) 的屬性，只用來替名稱上色、認得抽卡紀錄裡的名稱。屬性不知道時是 ""
+const ELEMENTS_NOTE = '名冊以外的角色 (常駐、本家 ★5、★4、合作禮包…) 的屬性：{ 名稱: 屬性 (火水木光闇，不知道時是空字串) }。網頁用來替名稱上色、認得抽卡紀錄裡的名稱；爬蟲從公告的屬性欄補上，角色頁編輯模式標成常駐的名稱也寫在這裡。名冊 (characters.json) 只放 ★6 的限定、期間限定，以及 ★5、★6 的合作 (轉蛋) 角色。';
 function formatElements(data) {
     const entries = Object.entries((data && data.elements) || {}).sort(([a], [b]) => a.localeCompare(b, 'zh-Hant'));
     return ['{', `  "說明": ${JSON.stringify((data && data['說明']) || ELEMENTS_NOTE)},`, '  "elements": {',

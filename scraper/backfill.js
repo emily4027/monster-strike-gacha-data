@@ -148,7 +148,7 @@ function buildItems(events, parsed, since) {
             data: p.data
         }));
 
-    // 活動清單開始之前 (清單最早是 2023-08-26) 的合作公告：沒有活動可以對，直接用公告的活動名稱建合作卡池 (只收 ★6)
+    // 活動清單開始之前 (清單最早是 2023-08-26) 的合作公告：沒有活動可以對，直接用公告的活動名稱建合作卡池 (收 ★5、★6)
     //   清單開始之後的合作公告一律要對到活動才用，免得名稱不同時多出重複的卡池
     const firstEvent = events.map((e) => e.date).sort()[0] || '9999-99-99';
     parsed.filter((p) => p.scraped.tag === 'collab' && p.scraped.date >= since && p.scraped.date < firstEvent && !used.has(p.scraped.source)

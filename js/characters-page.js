@@ -758,7 +758,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 saveRosterOp({ type: 'cancelAdd', name }, c.name, error);
             }));
         }
-        // 名冊只放 ★6 的限定、期間限定、合作：常駐、★5、合作禮包等標成常駐，寫進屬性表，不再提示
+        // 名冊只放 ★6 的限定、期間限定，★5、★6 的合作：常駐、本家 ★5、★4、合作禮包等標成常駐，寫進屬性表，不再提示
         if (c.missing && !c.outside) actions.appendChild(smallButton('是常駐等其他角色（不放名冊）', 'btn-outline-secondary',
             () => saveRosterOp({ type: 'regular', name: c.name }, '', error)));
         form.addEventListener('submit', (e) => {

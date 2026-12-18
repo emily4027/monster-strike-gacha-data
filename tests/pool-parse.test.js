@@ -134,7 +134,7 @@ test('同一批依日期由舊到新：後面名單相同的期數加進前面�
     assert.deepEqual(r.data.pools.find((p) => p.months && p.months.includes('2024-09')).months, ['2024-09', '2025-03']);
 });
 
-test('合作卡池：只收★6（獸神化前），名單不同時改那一筆；沒有卡池時新增並標出來', () => {
+test('合作卡池：收★6（獸神化前）和★5、★4 不收，名單不同時改那一筆；沒有卡池時新增並標出來', () => {
     const update = X.planPoolChanges(POOLS(), [item('2026-05月 作品A', '2026-05-10', 'collab', COLLAB)]);
     assert.equal(update.changes[0].type, 'update-collab');
     assert.deepEqual(update.changes[0].removed, ['角色一']);
@@ -148,12 +148,21 @@ test('合作卡池：只收★6（獸神化前），名單不同時改那一筆�
     // 合作卡池依年月由新到舊：2025-02 排在 2026-05 和 2024-01 之間
     assert.deepEqual(created.data.pools.slice(0, 3).map((p) => p.match[0]), ['2026-05月+作品A', '2025-02月+作品A', '2024-01月+舊作品']);
     assert.ok(created.flags.some((f) => /新的合作卡池/.test(f.message)));
+
+    // 好幾個年月的卡池 (2024-09、2026-08 都開過) 用最新的年月排序：2025-02 的新卡池排在它後面
+    const multi = POOLS();
+    multi.pools.splice(1, 0, { pool: '重開作品', kind: 'collab', match: ['2024-09月+重開作品', '2026-04月+重開作品'], chars: ['重開角色'] });
+    const after = X.planPoolChanges(multi, [item('2025-02月 作品A', '2025-02-10', 'collab', COLLAB)]);
+    assert.deepEqual(after.data.pools.slice(0, 4).map((p) => p.pool), ['作品A', '重開作品', '作品A（2025-02 複刻）', '舊作品']);
 });
 
 test('合作卡池：找不到★6、或段落不只一個 → 只標出來', () => {
-    const noStar6 = X.planPoolChanges(POOLS(), [item('2026-05月 作品A', '2026-05-10', 'collab', COLLAB.replace(/★6（獸神化前）|★6\(獸神化前\)/g, '★5'))]);
+    const noStar6 = X.planPoolChanges(POOLS(), [item('2026-05月 作品A', '2026-05-10', 'collab', COLLAB.replace(/★6（獸神化前）|★6\(獸神化前\)/g, '★4'))]);
     assert.equal(noStar6.changes.length, 0);
     assert.match(noStar6.flags[0].message, /沒有「★6（獸神化前）」/);
+    // ★5 也收 (只有 ★4 不收)
+    const star5 = X.planPoolChanges(POOLS(), [item('2026-05月 作品A', '2026-05-10', 'collab', COLLAB.replace('<td>★4</td>', '<td>★5</td>'))]);
+    assert.equal(star5.changes.length, 0);   // 角色一、角色 二、角色三 都在卡池裡，沒有變動
 
     // 好幾個段落、名稱都和活動名稱對不起來 → 只標出來
     const two = COLLAB.replace('<h4>轉蛋「作品A」開跑！</h4>', '<h4>轉蛋「作品B」開跑！</h4>').replace('<h4>合作活動冒險登場！</h4>', '<h4>轉蛋「作品C」再度登場！</h4>');
@@ -166,6 +175,9 @@ test('稀有度的各種寫法、轉蛋《X》與沒有名稱的轉蛋標題都�
     ['★6（獸神化前）', '（獸神化前）★6', '獸神化前（★6）', '★6 (獸神化前)'].forEach((r) => assert.ok(X.isStar6Base(r), r));
     assert.ok(!X.isStar6Base('★6'));
     assert.ok(!X.isStar6Base('★5'));
+    // 合作卡池收 ★6（獸神化前）和 ★5，★4、★6（獸神化後）不收
+    ['★6（獸神化前）', '★5', '★5（進化前）'].forEach((r) => assert.ok(X.isCollabRarity(r), r));
+    ['★4', '★4（進化前）', '★6（獸神化後）', '★6', '', '★5（進化後）', '★5（神化後）', '★5以上確定', '★4～★5'].forEach((r) => assert.ok(!X.isCollabRarity(r), r));
     const html = COLLAB.replace('<h4>轉蛋「作品A」開跑！</h4>', '<h4>轉蛋《作品A》開跑！</h4>');
     assert.equal(X.parseCollabSections(html)[0].gachaName, '作品A');
     const nested = COLLAB.replace('<h4>轉蛋「作品A」開跑！</h4>', '<h4>轉蛋「《作品A》系列」開跑！</h4>');

@@ -7,7 +7,7 @@
 //   - 季節限定等新系列轉蛋 (聖誕節、暑假、新娘、學院…)：公告沒有限定角色表，角色寫在「新登場角色介紹」
 //     或「「X」轉蛋活動現身」段落下面的小標題 (「★6 稱號 名稱α（獸神化後）」)，取獸神化前的名稱
 //     只收限定角色 (名稱有 α、期間限定角色段落裡的、名冊標成期間限定的)，其他當成常駐不收 (headingListLimited)
-//   - 合作活動：標題有「轉蛋「…」」的段落裡的角色表，只收稀有度「★6（獸神化前）」的角色
+//   - 合作活動：標題有「轉蛋「…」」的段落裡的角色表，收稀有度「★6（獸神化前）」和「★5」的角色 (★4 不收)
 //   - 卡池依每期公告各自一個版本：限定卡池的版本記下它是哪幾個月 (months)，活動只用自己那個月的版本。
 //     名單和某一期相同時把月份加進那個版本；同一個月已經有不同名單的版本時不寫，只標出來
 //   - 合作卡池依「年-月月+作品名」對應單一期活動，名單不同時直接改那一筆
@@ -402,6 +402,13 @@ const isStar6Base = (rarity) => {
     return /★6/.test(s) && /獸神化前/.test(s);
 };
 
+// 合作卡池收的稀有度：★6（獸神化前）和 ★5，只有 ★4 不收 (使用者 2026-12-18 決定；例：遊戲王 2025-11 第1彈的 ★5)
+const isCollabRarity = (rarity) => {
+    const s = String(rarity).normalize('NFKC').replace(/[\s()]/g, '');
+    // ★5 只收「★5」與「★5（…前）」：「★5（進化後）」「★5以上確定」這類不是轉蛋抽到的形態
+    return isStar6Base(rarity) || /^★5(?:.*前)?$/.test(s);
+};
+
 // 公告 → 卡池需要的資料 (存起來，之後再和 pools.json 比對)
 //   elementOf：{ 名稱: 屬性 }，來自限定角色名單的文字顏色、屬性表頭、合作角色表的屬性欄
 function extractPoolData(html) {
@@ -410,12 +417,12 @@ function extractPoolData(html) {
     // 沒有限定角色表的公告 (季節限定等新系列轉蛋) 才看小標題的名單
     const limited = tables.limited.length > 0 ? tables.limited : withPeriodSections(parseHeadingLists(html), html, elementOf);
     const collab = parseCollabSections(html);
-    // 合作角色表：★6（獸神化前）的屬性優先 (卡池收的是這些)；同名的★4 等舊版本放在 elementOfLow，
+    // 合作角色表：★6（獸神化前）、★5 的屬性優先 (卡池收的是這些)；同名的★4 等舊版本放在 elementOfLow，
     // 只有屬性表還沒有這個名稱時才用。同一篇公告裡同名的以先出現的為準
     const elementOfLow = {};
     collab.forEach((sec) => sec.rows.forEach((r) => {
         if (!r.element) return;
-        const target = isStar6Base(r.rarity) ? elementOf : elementOfLow;
+        const target = isCollabRarity(r.rarity) ? elementOf : elementOfLow;
         if (!target[r.name]) target[r.name] = r.element;
     }));
     return { limited, elements, elementOf, elementOfLow, collab };
@@ -518,9 +525,10 @@ const diffNames = (next, prev) => ({
 const rawMonths = (p) => (Array.isArray(p.months) ? p.months : (typeof p.since === 'string' && p.since ? [p.since] : []));
 const maxMonth = (p) => rawMonths(p).slice().sort().pop() || '';
 
+// 好幾組比對各有年月時 (香格里拉 2024-09、2026-08 都開過) 用最新的
 const monthOfMatch = (entry) => {
-    const m = (entry.match || []).map((x) => String(x).match(/^(\d{4}-\d{2})月/)).find(Boolean);
-    if (m) return m[1];
+    const months = (entry.match || []).map((x) => (String(x).match(/^(\d{4}-\d{2})月/) || [])[1]).filter(Boolean).sort();
+    if (months.length) return months[months.length - 1];
     const s = String(entry.source || '').match(/\/news\/(\d{4})(\d{2})\d{2}/);
     return s ? `${s[1]}-${s[2]}` : '';
 };
@@ -588,14 +596,14 @@ function onlyInside(key, short, longers) {
     return true;
 }
 
-// 一篇公告有好幾個各自有★6（獸神化前）角色表的轉蛋段落 = 分開、不互通的轉蛋，各算一場活動
+// 一篇公告有好幾個各自有★6（獸神化前）或★5 角色表的轉蛋段落 = 分開、不互通的轉蛋，各算一場活動
 //   (2026-12「怪物彈珠聖誕節×五等分的新娘」和「五等分的新娘」；使用者 2026-12-18 確認兩池分開，其他複刻也照辦)
 //   同一段落裡的好幾張表 (第1彈、第2彈) 仍是同一個轉蛋。段落標題沒寫名稱的 (「第2彈合作活動轉蛋開跑」) 名稱記成 ''。
 //   回傳轉蛋名稱 (依公告順序，去掉重複的名稱)；不到兩個段落時回傳 []
 function separateGachas(collab) {
     const names = [];
     (collab || []).forEach((s) => {
-        if (!(s.tables || [s.rows]).some((t) => t.some((r) => isStar6Base(r.rarity)))) return;
+        if (!(s.tables || [s.rows]).some((t) => t.some((r) => isCollabRarity(r.rarity)))) return;
         if (!s.gachaName || !names.some((n) => n && matchKey(n) === matchKey(s.gachaName))) names.push(s.gachaName || '');
     });
     return names.length >= 2 ? names : [];
@@ -618,9 +626,9 @@ function splitArticleEvents(event, poolData) {
 
 const result = (data, change, flags) => ({ data, changes: change ? [change] : [], flags });
 
-// 合作卡池：轉蛋段落裡「★6（獸神化前）」的角色
-//   這期的卡池 = 選到的段落的第一張表；同一段落後面的表、以及其他轉蛋段落 (「轉蛋「鬼滅之刃」再度登場！」)
-//   是同時複刻的前幾彈，每張表各存成一個「主卡池名稱・複刻 N」的卡池 (rerun: true)，在畫面上分開顯示。
+// 合作卡池：轉蛋段落裡「★6（獸神化前）」和「★5」的角色 (isCollabRarity)
+//   這期的卡池 = 選到的段落的第一張表；同一段落後面的表 (以及沒有分開轉蛋時的其他段落)
+//   是同時複刻的前幾彈 (分開、不互通的轉蛋見 separateGachas，是另一場活動)，每張表各存成一個「主卡池名稱・複刻 N」的卡池 (rerun: true)，在畫面上分開顯示。
 //   畫面上的標題用 label：表格前面寫的「第1彈」，或那個轉蛋段落自己的名稱 (「怪物彈珠聖誕節 × Re:從零開始的異世界生活」)
 function planCollab(poolsData, item) {
     const { event, data } = item;
@@ -631,17 +639,17 @@ function planCollab(poolsData, item) {
     const parsed = readPools(poolsData);
     const none = { data: poolsData, changes: [], flags };
 
-    const star6 = (rows) => rows.filter((r) => isStar6Base(r.rarity)).map((r) => r.name);
+    const collabNames = (rows) => rows.filter((r) => isCollabRarity(r.rarity)).map((r) => r.name);
     const all = data.collab
         .map((s) => {
-            const kept = (s.tables || [s.rows]).map((t, i) => ({ names: star6(t), label: (s.labels && s.labels[i]) || '' }))
+            const kept = (s.tables || [s.rows]).map((t, i) => ({ names: collabNames(t), label: (s.labels && s.labels[i]) || '' }))
                 .filter((l) => l.names.length > 0);
             return { ...s, lists: kept.map((l) => l.names), listLabels: kept.map((l) => l.label) };
         })
         .filter((s) => s.lists.length > 0)
         .map((s) => ({ ...s, star6: s.lists.flat() }));
     if (all.length === 0) {
-        if (data.collab.length > 0) flag('轉蛋段落的角色表裡沒有「★6（獸神化前）」的角色，需要手動處理');
+        if (data.collab.length > 0) flag('轉蛋段落的角色表裡沒有「★6（獸神化前）」或「★5」的角色，需要手動處理');
         else flag('找不到轉蛋段落的角色表（公告格式可能不同），需要手動處理');
         return none;
     }
@@ -1148,7 +1156,7 @@ function describePoolChanges({ changes, flags }) {
 }
 
 module.exports = {
-    splitNameCell, parseLimitedLists, parseLimitedTables, parseHeadingLists, pickSections, parseCollabSections, isStar6Base, extractPoolData,
+    splitNameCell, parseLimitedLists, parseLimitedTables, parseHeadingLists, pickSections, parseCollabSections, isStar6Base, isCollabRarity, extractPoolData,
     separateGachas, splitArticleEvents,
     colorElement, cellElements, mergeElements,
     splitGlued, knownNames, cleanNames, planPoolChanges, formatPoolsJson, describePoolChanges

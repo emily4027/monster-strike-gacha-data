@@ -27,7 +27,7 @@
     const NAME_FIXES_DOC = PATHS.sharedCharacters;          // 名稱修正 (所有人可讀、管理員可寫)
     const GACHA_LOCAL_KEY = 'gachaRecords';                 // 抽卡統計的本機紀錄 (同網域共用)
     const POOLS_URL = 'pools.json';
-    const ELEMENTS_URL = 'elements.json';                   // 名冊以外的角色 (常駐、★5、合作禮包…) 的屬性：名稱上色、認得抽卡紀錄的名稱
+    const ELEMENTS_URL = 'elements.json';                   // 名冊以外的角色 (常駐、本家 ★5、★4、合作禮包…) 的屬性：名稱上色、認得抽卡紀錄的名稱
     const ROSTER_URL = 'characters.json';                   // 角色名冊 (名稱、別名、各形態 → 屬性，名稱上色用)
     const ELEMENT_CLASS = { '火': 'el-fire', '水': 'el-water', '木': 'el-wood', '光': 'el-light', '闇': 'el-dark' };
 

@@ -458,3 +458,56 @@ test('match "年-月月=名稱"：同年月同名才算；別的年月、名稱�
     // 合作卡池的月份取得到 (第一次推出用)
     assert.deepEqual(pools[0].match, [['=五等分的新娘', '2026-12月']]);
 });
+
+test('合作 ★5（2026-12-18 起收）：9 隻在名冊、屬性和原本屬性表一樣、各期卡池列得出；★4 仍不收', () => {
+    const roster = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'characters.json'), 'utf8')).characters;
+    const table = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'elements.json'), 'utf8')).elements;
+    // 名稱 → [移進名冊前 elements.json 的屬性, 活動名稱]
+    const star5 = {
+        '城之內＆真紅眼黑龍': ['火', '2025-11月 遊戲王SERIES'], '海馬＆青眼白龍': ['水', '2025-11月 遊戲王SERIES'],
+        '遊戲＆沉默的魔術師 LV4': ['闇', '2025-11月 遊戲王SERIES'],
+        '羅伊・馬斯坦古': ['火', '2023-02月 鋼之鍊金術師 BROTHERHOOD'], '愛力克兄弟': ['木', '2023-02月 鋼之鍊金術師 BROTHERHOOD'],
+        '姚麟': ['闇', '2023-02月 鋼之鍊金術師 BROTHERHOOD'],
+        '亞絲娜': ['水', '2023-09月 刀劍神域'], '詩音': ['光', '2023-09月 刀劍神域'], '桐人': ['闇', '2023-09月 刀劍神域']
+    };
+    Object.entries(star5).forEach(([name, [element, event]]) => {
+        const c = roster.find((x) => x.name === name);
+        assert.ok(c, `${name} 在名冊`);
+        assert.equal(c.element, element, `${name} 屬性不變`);
+        assert.ok(!(name in table), `${name} 不在屬性表`);
+        assert.ok(poolsForEvent(POOLS, event).some((p) => p.chars.includes(name)), `${event} 列得出 ${name}`);
+    });
+    // 同一張表的 ★4 仍在屬性表、不在名冊與卡池
+    ['孔雀舞＆神鷹女郎三姊妹', '杏子＆黑魔導女孩', '蘭芳', '西莉卡＆莉茲貝特', '莉法'].forEach((name) => {
+        assert.ok(!roster.some((x) => x.name === name), `${name} (★4) 不在名冊`);
+        assert.ok(name in table, `${name} (★4) 仍在屬性表`);
+        assert.ok(!POOLS.some((p) => p.chars.includes(name)), `${name} (★4) 不在卡池`);
+    });
+});
+
+test('pools.json：2026 年以前的獨立復刻轉蛋各自一場活動，主活動不再列出 (2026-12-18 使用者要求)', () => {
+    const of = (name) => poolsForEvent(POOLS, name).filter((p) => p.kind === 'collab').map((p) => p.pool);
+    const cases = [
+        ['2025-10月 超獸神祭×鬼滅之刃', ['鬼滅之刃 第4彈']],
+        ['2025-10月 鬼滅之刃', ['鬼滅之刃（2025-10 複刻）', '鬼滅之刃（2025-10 複刻）・複刻 1', '鬼滅之刃（2025-10 複刻）・複刻 2']],
+        ['2025-07月 機動戰士Gundam GQuuuuuuX', ['機動戰士Gundam GQuuuuuuX']],
+        ['2025-07月 GUNDAM SERIES', ['GUNDAM SERIES（2025-07 複刻）', 'GUNDAM SERIES（2025-07 複刻）・複刻 1']],
+        ['2025-07月 機動戰士GUNDAM SEED FREEDOM', ['機動戰士GUNDAM SEED FREEDOM（2025-07 複刻）']],
+        ['2024-10月 GUNDAM SERIES 第二彈', ['GUNDAM SERIES 第2彈', 'GUNDAM SERIES 第2彈・複刻 1']],
+        ['2024-10月 機動戰士GUNDAM SEED FREEDOM', ['機動戰士GUNDAM SEED FREEDOM（2024-10 複刻）']],
+        ['2024-08月 怪物彈珠暑假 × 魔法少女☆小圓-α-', ['魔法少女☆小圓 夏季造型']],
+        ['2024-08月 劇場版 魔法少女☆小圓', ['劇場版 魔法少女☆小圓（2024-08 複刻）']],
+        ['2024-02月 機動戰士GUNDAM SEED FREEDOM', ['機動戰士GUNDAM SEED FREEDOM']],
+        ['2024-02月 GUNDAM SERIES', ['GUNDAM SERIES（2024-02 複刻）']],
+        // 舊活動不改名 (使用者選)，只列咒術第1、2彈；乙骨另成一場
+        ['2024-01月 咒術迴戰 & STARLIGHT MIRAGE×劇場版 咒術迴戰 0', ['咒術迴戰 第2彈', '咒術迴戰 第2彈・複刻 1']],
+        ['2024-01月 STARLIGHT MIRAGE×劇場版 咒術迴戰 0', ['STARLIGHT MIRAGE×劇場版 咒術迴戰 0']],
+        ['2023-09月 怪物彈珠暑假×刀劍神域-α-', ['刀劍神域 夏季造型']],
+        ['2023-09月 刀劍神域', ['刀劍神域（2023-09 複刻）', '刀劍神域（2023-09 複刻）・複刻 1']]
+    ];
+    cases.forEach(([event, pools]) => assert.deepEqual(of(event), pools, event));
+    // 兩隻乙骨分開：咒術第3彈是水屬性的 c1004，STARLIGHT 是光屬性的 c0028
+    assert.ok(poolsForEvent(POOLS, '2026-07月 咒術迴戰').some((p) => p.chars.includes('現代異能 乙骨憂太')));
+    assert.ok(!poolsForEvent(POOLS, '2026-07月 咒術迴戰').some((p) => p.chars.includes('乙骨憂太')));
+    assert.ok(poolsForEvent(POOLS, '2024-01月 STARLIGHT MIRAGE×劇場版 咒術迴戰 0').some((p) => p.chars.includes('乙骨憂太')));
+});
