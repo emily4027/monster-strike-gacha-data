@@ -8,6 +8,20 @@
       "tag": "collab"
     },
     {
+      "date": "2026-12-18",
+      "endDate": "2027-01-02",
+      "event": "2026-12月 五等分的新娘",
+      "source": "https://www.monster-strike.com.tw/news/20261217_5h.html",
+      "tag": "collab"
+    },
+    {
+      "date": "2026-12-17",
+      "endDate": "2026-12-25",
+      "event": "2026-12月 寶珠大增量祭",
+      "source": "https://www.monster-strike.com.tw/news/20261217_01.html",
+      "tag": "honke"
+    },
+    {
       "date": "2026-12-16",
       "endDate": "2026-12-18",
       "event": "2026-12月 MIDNIGHT PARTY",
@@ -174,6 +188,13 @@
       "tag": "collab"
     },
     {
+      "date": "2026-10-01",
+      "endDate": "2026-10-16",
+      "event": "2026-10月 怪物彈珠聖誕節 × Re:從零開始的異世界生活",
+      "source": "https://www.monster-strike.com.tw/news/20260926_rz.html",
+      "tag": "collab"
+    },
+    {
       "date": "2026-09-25",
       "event": "2026-09月 「依登場年份抽10連！重溫那一天轉蛋」",
       "tag": "free"
@@ -187,6 +208,13 @@
       "date": "2026-09-01",
       "endDate": "2026-09-18",
       "event": "2026-09月 Love Live! 系列",
+      "source": "https://www.monster-strike.com.tw/news/20260827_ll.html",
+      "tag": "collab"
+    },
+    {
+      "date": "2026-09-01",
+      "endDate": "2026-09-18",
+      "event": "2026-09月 Love Live! 系列第1彈",
       "source": "https://www.monster-strike.com.tw/news/20260827_ll.html",
       "tag": "collab"
     },
@@ -221,6 +249,13 @@
       "date": "2026-07-14",
       "endDate": "2026-08-02",
       "event": "2026-07月 咒術迴戰",
+      "source": "https://www.monster-strike.com.tw/news/20260712_jj.html",
+      "tag": "collab"
+    },
+    {
+      "date": "2026-07-14",
+      "endDate": "2026-08-02",
+      "event": "2026-07月 STARLIGHT MIRAGE×劇場版 咒術迴戰 0",
       "source": "https://www.monster-strike.com.tw/news/20260712_jj.html",
       "tag": "collab"
     },
@@ -291,6 +326,13 @@
       "tag": "collab"
     },
     {
+      "date": "2026-04-01",
+      "endDate": "2026-04-11",
+      "event": "2026-04月 鏈鋸人 第1彈",
+      "source": "https://www.monster-strike.com.tw/news/20260328_cm.html",
+      "tag": "collab"
+    },
+    {
       "date": "2026-03-29",
       "event": "2026-03月 12.5th Half Anniversary紀念！保證★6轉蛋",
       "source": "https://www.monster-strike.com.tw/news/20260328_01.html",
@@ -329,6 +371,13 @@
       "date": "2026-01-17",
       "endDate": "2026-02-02",
       "event": "2026-01月 葬送的芙莉蓮第二彈",
+      "source": "https://www.monster-strike.com.tw/news/20260115_au.html",
+      "tag": "collab"
+    },
+    {
+      "date": "2026-01-17",
+      "endDate": "2026-02-02",
+      "event": "2026-01月 葬送的芙莉蓮第1彈",
       "source": "https://www.monster-strike.com.tw/news/20260115_au.html",
       "tag": "collab"
     },
@@ -403,6 +452,13 @@
       "date": "2025-10-25",
       "endDate": "2025-11-04",
       "event": "2025-10月 超獸神祭×鬼滅之刃",
+      "source": "https://www.monster-strike.com.tw/news/20251023_mg.html",
+      "tag": "collab"
+    },
+    {
+      "date": "2025-10-25",
+      "endDate": "2025-11-04",
+      "event": "2025-10月 鬼滅之刃",
       "source": "https://www.monster-strike.com.tw/news/20251023_mg.html",
       "tag": "collab"
     },
@@ -484,6 +540,20 @@
       "date": "2025-07-15",
       "endDate": "2025-08-02",
       "event": "2025-07月 機動戰士Gundam GQuuuuuuX",
+      "source": "https://www.monster-strike.com.tw/news/20250713_gq.html",
+      "tag": "collab"
+    },
+    {
+      "date": "2025-07-15",
+      "endDate": "2025-08-02",
+      "event": "2025-07月 GUNDAM SERIES",
+      "source": "https://www.monster-strike.com.tw/news/20250713_gq.html",
+      "tag": "collab"
+    },
+    {
+      "date": "2025-07-15",
+      "endDate": "2025-08-02",
+      "event": "2025-07月 機動戰士GUNDAM SEED FREEDOM",
       "source": "https://www.monster-strike.com.tw/news/20250713_gq.html",
       "tag": "collab"
     },
@@ -709,6 +779,14 @@
       "date": "2024-10-01",
       "endDate": "2024-10-16",
       "event": "2024-10月 GUNDAM SERIES 第二彈",
+      "source": "https://www.monster-strike.com.tw/news/20240929_gg.html",
+      "tag": "collab"
+    },
+    {
+      "date": "2024-10-01",
+      "endDate": "2024-10-16",
+      "event": "2024-10月 機動戰士GUNDAM SEED FREEDOM",
+      "source": "https://www.monster-strike.com.tw/news/20240929_gg.html",
       "tag": "collab"
     },
     {
@@ -748,6 +826,13 @@
       "date": "2024-08-16",
       "endDate": "2024-08-31",
       "event": "2024-08月 怪物彈珠暑假 × 魔法少女☆小圓-α-",
+      "source": "https://www.monster-strike.com.tw/news/20240815_ma.html",
+      "tag": "collab"
+    },
+    {
+      "date": "2024-08-16",
+      "endDate": "2024-08-31",
+      "event": "2024-08月 劇場版 魔法少女☆小圓",
       "source": "https://www.monster-strike.com.tw/news/20240815_ma.html",
       "tag": "collab"
     },
@@ -939,6 +1024,13 @@
       "tag": "collab"
     },
     {
+      "date": "2024-02-16",
+      "endDate": "2024-03-02",
+      "event": "2024-02月 GUNDAM SERIES",
+      "source": "https://www.monster-strike.com.tw/news/20240215_gs.html",
+      "tag": "collab"
+    },
+    {
       "date": "2024-02-11",
       "event": "2024-02月 可和好友一起抽，2人同樂♪ 選擇轉蛋",
       "tag": "free"
@@ -947,6 +1039,13 @@
       "date": "2024-01-16",
       "endDate": "2024-02-02",
       "event": "2024-01月 咒術迴戰 & STARLIGHT MIRAGE×劇場版 咒術迴戰 0",
+      "source": "https://www.monster-strike.com.tw/news/20240111_jj.html",
+      "tag": "collab"
+    },
+    {
+      "date": "2024-01-16",
+      "endDate": "2024-02-02",
+      "event": "2024-01月 STARLIGHT MIRAGE×劇場版 咒術迴戰 0",
       "source": "https://www.monster-strike.com.tw/news/20240111_jj.html",
       "tag": "collab"
     },
@@ -1071,6 +1170,13 @@
       "tag": "collab"
     },
     {
+      "date": "2023-09-16",
+      "endDate": "2023-09-29",
+      "event": "2023-09月 刀劍神域",
+      "source": "https://www.monster-strike.com.tw/news/20230914_sa.html",
+      "tag": "collab"
+    },
+    {
       "date": "2023-09-13",
       "endDate": "2023-09-16",
       "event": "2023-09月 激獸神祭",
@@ -1091,6 +1197,6 @@
     }
   ],
   "updatedAt": {
-    "__timestamp__": "2026-12-17T10:51:17.382Z"
+    "__timestamp__": "2026-12-18T09:58:11.710Z"
   }
 }
