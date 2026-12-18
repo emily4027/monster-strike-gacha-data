@@ -176,10 +176,25 @@ function mergeEvents(existing, scrapedList) {
     const firstAt = (src) => valid.findIndex((x) => x.source === src);
     const order = [...valid].sort((a, b) => firstAt(a.source) - firstAt(b.source) || matchKey(b.event).length - matchKey(a.event).length);
     const claimed = new Set();
+    const linked = new Map();
+    // 同一篇拆出的活動先全部用「名稱完全相同」對過一輪，再用 sameEvent，避免長名稱先搶走短名稱自己那一場
+    order.filter((s) => perSource.get(s.source) > 1).forEach((s) => {
+        const exact = events.find((e) => !claimed.has(e) && e.event === s.event && (!e.source || e.source === s.source));
+        if (exact) { claimed.add(exact); linked.set(s, exact); }
+    });
     for (const s of order) {
         const siblings = perSource.get(s.source) > 1;
         // 只有同一篇拆出的活動才要避開已經對過的；單一場活動照舊可以對到任何一場
         const free = siblings ? events.filter((e) => !claimed.has(e)) : events;
+        if (linked.has(s)) {
+            const match = linked.get(s);
+            links.push({ scraped: s, event: match });
+            let changed = false;
+            if (!match.endDate && s.endDate) { match.endDate = s.endDate; changed = true; }
+            if (!match.source) { match.source = s.source; changed = true; }
+            if (changed) updated.push(match);
+            continue;
+        }
         if (!siblings) {
             const own = events.find((e) => e.source === s.source);
             if (own) { links.push({ scraped: s, event: own }); continue; }

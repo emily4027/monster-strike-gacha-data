@@ -588,24 +588,32 @@ function onlyInside(key, short, longers) {
     return true;
 }
 
-// 一篇公告有好幾個不同名稱、各自有★6（獸神化前）角色表的轉蛋段落 = 分開、不互通的轉蛋，各算一場活動
-//   (2026-12「怪物彈珠聖誕節×五等分的新娘」和「五等分的新娘」；使用者 2026-12-18 確認兩池分開)
-//   同一段落裡的好幾張表 (第1彈、第2彈) 仍是同一個轉蛋。回傳轉蛋名稱 (依公告順序，去掉重複)；不到兩個時回傳 []
+// 一篇公告有好幾個各自有★6（獸神化前）角色表的轉蛋段落 = 分開、不互通的轉蛋，各算一場活動
+//   (2026-12「怪物彈珠聖誕節×五等分的新娘」和「五等分的新娘」；使用者 2026-12-18 確認兩池分開，其他複刻也照辦)
+//   同一段落裡的好幾張表 (第1彈、第2彈) 仍是同一個轉蛋。段落標題沒寫名稱的 (「第2彈合作活動轉蛋開跑」) 名稱記成 ''。
+//   回傳轉蛋名稱 (依公告順序，去掉重複的名稱)；不到兩個段落時回傳 []
 function separateGachas(collab) {
     const names = [];
     (collab || []).forEach((s) => {
-        if (!s.gachaName || !(s.tables || [s.rows]).some((t) => t.some((r) => isStar6Base(r.rarity)))) return;
-        if (!names.some((n) => matchKey(n) === matchKey(s.gachaName))) names.push(s.gachaName);
+        if (!(s.tables || [s.rows]).some((t) => t.some((r) => isStar6Base(r.rarity)))) return;
+        if (!s.gachaName || !names.some((n) => n && matchKey(n) === matchKey(s.gachaName))) names.push(s.gachaName || '');
     });
     return names.length >= 2 ? names : [];
 }
 
 // 公告解析出的一場活動 → 分開的轉蛋各一場 (名稱「年-月月 轉蛋名稱」，日期、標籤、來源相同)；不用拆時原樣回傳
+//   沒寫名稱的段落用公告原本的活動名稱 (只有一個、而且和其他轉蛋名稱不同時；否則不拆出來，卡池那邊會標出來)
 function splitArticleEvents(event, poolData) {
     const names = separateGachas(poolData && poolData.collab);
     const month = String(event.event).match(/^\d{4}-\d{2}月/);
     if (!names.length || !month) return [event];
-    return names.map((name) => ({ ...event, event: `${month[0]} ${name}` }));
+    const named = names.filter(Boolean);
+    const unnamed = names.length - named.length;
+    // 原本的活動名稱包含某個轉蛋名稱 (「保證1體！作品X」和「作品X」) 時分不出是哪一段，不拆
+    const key = matchKey(event.event);
+    const own = unnamed === 1 && !named.some((n) => key.includes(matchKey(n))) ? [event.event] : [];
+    const list = names.flatMap((n) => (n ? [`${month[0]} ${n}`] : own));
+    return list.length >= 2 ? list.map((name) => ({ ...event, event: name })) : [event];
 }
 
 const result = (data, change, flags) => ({ data, changes: change ? [change] : [], flags });
@@ -666,13 +674,17 @@ function planCollab(poolsData, item) {
     // 名稱加上「（年-月 複刻）」，看得出是復刻，也避免之後改到別期 (不用「・複刻 N」，那是同一活動底下的子卡池)
     const poolName = existing.length === 0 && raw.some((p) => p.kind === 'collab' && p.pool === baseName) ? `${baseName}（${month} 複刻）` : baseName;
     // 這個轉蛋名稱也出現在同一篇另一個轉蛋的名稱裡時，「年-月月+名稱」會對到另一場活動，改用 "=活動名稱"
-    const nested = separate.some((n) => matchKey(n) !== matchKey(gacha) && matchKey(n).includes(matchKey(gacha || bare)));
+    // 分開的轉蛋裡沒寫名稱、這期又沒選到的段落：不知道是哪一場活動，只標出來 (不再當成複刻)
+    //   寧可多標：只有一個沒名稱段落時通常已由公告原本那場活動處理 (splitArticleEvents)，那時這則可忽略
+    all.filter((s) => separate.length && !sections.includes(s) && !s.gachaName)
+        .forEach((s) => flag(`公告裡有沒寫名稱的分開轉蛋「${s.heading}」（${s.star6.join('、')}），這場活動沒有收；如果清單裡沒有另一場活動收它，需要手動處理`));
+    const nested = separate.some((n) => n && matchKey(n) !== matchKey(gacha) && matchKey(n).includes(matchKey(gacha || bare)));
     const mainRaw = sections.flatMap((s) => s.lists[0]);
     const mainGacha = sections.map((s) => s.gachaName).find(Boolean) || '';
     const reruns = [
         ...sections.flatMap((s) => s.lists.slice(1).map((names, i) => ({ names, label: s.listLabels[i + 1] }))),
         // 其他轉蛋段落：表格寫了第幾彈就用它；沒寫時用段落自己的轉蛋名稱 (和這期的不同才用)
-        ...all.filter((s) => !sections.includes(s) && !(separate.length && s.gachaName)).flatMap((s) => s.lists.map((names, i) => ({
+        ...all.filter((s) => !sections.includes(s) && !separate.length).flatMap((s) => s.lists.map((names, i) => ({
             names,
             label: s.listLabels[i] || (s.gachaName && matchKey(s.gachaName) !== matchKey(mainGacha) ? s.gachaName : '')
         })))

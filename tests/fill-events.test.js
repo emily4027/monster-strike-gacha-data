@@ -32,3 +32,16 @@ test('名稱或開始日對不上、結束日比開始日早、不是官網網�
     assert.equal(r.filled.length, 0);
     assert.deepEqual(r.events, events);
 });
+
+test('"add": true 的活動：清單沒有同名才新增，已經有或欄位不對就跳過；新的排前面', () => {
+    const events = [{ event: '2026-07月 咒術迴戰', date: '2026-07-14', tag: 'collab', source: URL_A }, { event: '2026-01月 舊', date: '2026-01-01' }];
+    const add = { event: '2026-07月 STARLIGHT MIRAGE×劇場版 咒術迴戰 0', date: '2026-07-14', endDate: '2026-08-02', tag: 'collab', source: URL_A, add: true };
+    const r = applyFill(events, [add, { ...add, event: '2026-07月 咒術迴戰' }, { ...add, event: '2026-07月 缺日期', endDate: '' }]);
+    assert.deepEqual(r.added, [{ event: add.event, date: '2026-07-14', endDate: '2026-08-02', tag: 'collab', source: URL_A }]);
+    assert.deepEqual(r.skipped.map((s) => s.event), ['2026-07月 咒術迴戰', '2026-07月 缺日期']);
+    assert.deepEqual(r.events.map((e) => e.event), ['2026-07月 咒術迴戰', add.event, '2026-01月 舊']);
+    assert.equal(r.events[0], r.events.find((e) => e.event === '2026-07月 咒術迴戰'));
+    assert.equal(events.length, 2);   // 不改動傳入的清單
+    // 再跑一次不會重複
+    assert.deepEqual(applyFill(r.events, [add]).added, []);
+});

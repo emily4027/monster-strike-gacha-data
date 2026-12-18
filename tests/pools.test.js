@@ -423,3 +423,22 @@ test('pools.json：2026-12 聖誕節×五等分的新娘 和 五等分的新娘 
     assert.deepEqual(of('2026-12月 五等分的新娘'), [['五等分的新娘（2026-12 複刻）', ['中野一花', '中野二乃', '中野三玖', '中野四葉', '中野五月']]]);
     assert.deepEqual(of('2024-10月 超獸神祭×五等分的新娘').filter(([p]) => /五等分/.test(p)).map(([p]) => p), ['五等分的新娘']);
 });
+
+test('pools.json：2026 年的獨立復刻轉蛋各自一場活動、一池，主活動不再列出 (2026-12-18 使用者要求)', () => {
+    const of = (name) => poolsForEvent(POOLS, name).filter((p) => p.kind === 'collab').map((p) => p.pool);
+    const cases = [
+        ['2026-10月 《Re:從零開始的異世界生活》第2彈', ['Re:從零開始的異世界生活 第2彈', 'Re:從零開始的異世界生活 第2彈・複刻 1'],
+            '2026-10月 怪物彈珠聖誕節 × Re:從零開始的異世界生活', '怪物彈珠聖誕節 × Re:從零開始的異世界生活（2026-10 複刻）'],
+        ['2026-09月 Love Live! 系列', ['Love Live! 系列 第2彈'], '2026-09月 Love Live! 系列第1彈', 'Love Live! 系列 第1彈（2026-09 複刻）'],
+        ['2026-07月 咒術迴戰', ['咒術迴戰 第3彈', '咒術迴戰 第3彈・複刻 1', '咒術迴戰 第3彈・複刻 2'],
+            '2026-07月 STARLIGHT MIRAGE×劇場版 咒術迴戰 0', 'STARLIGHT MIRAGE×劇場版 咒術迴戰 0（2026-07 複刻）'],
+        ['2026-04月 激獸神祭×鏈鋸人', ['鏈鋸人 第2彈'], '2026-04月 鏈鋸人 第1彈', '鏈鋸人（2026-04 複刻）'],
+        ['2026-01月 葬送的芙莉蓮第二彈', ['葬送的芙莉蓮 第2彈'], '2026-01月 葬送的芙莉蓮第1彈', '葬送的芙莉蓮（2026-01 複刻）']
+    ];
+    cases.forEach(([main, mainPools, rerun, rerunPool]) => {
+        assert.deepEqual(of(main), mainPools, main);
+        assert.deepEqual(of(rerun), [rerunPool], rerun);
+    });
+    // STARLIGHT 那個轉蛋也轉出祭典限定角色
+    assert.ok(poolsForEvent(POOLS, '2026-07月 STARLIGHT MIRAGE×劇場版 咒術迴戰 0').some((p) => p.kind === 'limited' && p.pool === 'Starlight Mirage'));
+});

@@ -270,7 +270,7 @@ test('同一個月有兩個名單不同的同名轉蛋：後到的 (活動清單
     assert.equal(X.planPoolChanges(POOLS(), [unlogged]).changes.length, 0);
 });
 
-test('合作活動同時複刻的前幾彈：同段落後面的表、其他轉蛋段落各存成「主卡池・複刻 N」，和這期分開', () => {
+test('合作活動同時複刻的前幾彈：同段落後面的表存成「主卡池・複刻 N」；沒寫名稱的另一個轉蛋段落只標出來', () => {
     const table = (rows) => '<table><tbody><tr><th>角色名</th><th>稀有度</th><th>屬性</th></tr>'
         + rows.map(([n, r, e]) => `<tr><td>${n}</td><td>${r}</td><td>${e}</td></tr>`).join('') + '</tbody></table>';
     const html = '<h4>轉蛋「作品A」開跑！</h4>'
@@ -284,19 +284,21 @@ test('合作活動同時複刻的前幾彈：同段落後面的表、其他轉�
 
     const r = X.planPoolChanges(POOLS(), [item('2026-05月 作品A', '2026-05-10', 'collab', html)]);
     assert.deepEqual(r.changes.map((c) => [c.type, c.pool]), [
-        ['update-collab', '作品A'], ['new-rerun', '作品A・複刻 1'], ['new-rerun', '作品A・複刻 2']
+        ['update-collab', '作品A'], ['new-rerun', '作品A・複刻 1']
     ]);
-    assert.deepEqual(r.data.pools.slice(0, 3).map((p) => [p.pool, !!p.rerun, p.chars]), [
+    assert.deepEqual(r.data.pools.slice(0, 2).map((p) => [p.pool, !!p.rerun, p.chars]), [
         ['作品A', false, ['新角色一']],
-        ['作品A・複刻 1', true, ['一彈角色']],
-        ['作品A・複刻 2', true, ['舊角色甲', '舊角色乙']]
+        ['作品A・複刻 1', true, ['一彈角色']]
     ]);
+    // 「第1彈合作活動的轉蛋再度登場」是分開的轉蛋 (2026-12-18 起)，但沒寫名稱、和活動名稱分不開 → 不拆活動，只標出來
+    assert.ok(r.flags.some((f) => /沒寫名稱的分開轉蛋/.test(f.message)));
+    assert.equal(X.splitArticleEvents({ event: '2026-05月 作品A' }, X.extractPoolData(html)).length, 1);
     // 再跑一次不會重複新增；畫面上三塊都列出來
     const again = X.planPoolChanges(r.data, [item('2026-05月 作品A', '2026-05-10', 'collab', html)]);
     assert.equal(again.changes.length, 0);
     const { readPools, poolsForEvent } = require('../pools.js');
     assert.deepEqual(poolsForEvent(readPools(r.data), '2026-05月 作品A').map((p) => [p.pool, p.rerun]),
-        [['作品A', false], ['作品A・複刻 1', true], ['作品A・複刻 2', true]]);
+        [['作品A', false], ['作品A・複刻 1', true]]);
 });
 
 test('屬性：文字顏色、屬性表頭、合作表的屬性欄；合併到屬性表時不覆蓋既有的', () => {
@@ -694,4 +696,25 @@ test('好幾個轉蛋段落：短名稱只出現在另一段的長名稱裡時�
     assert.deepEqual(X.pickSections(a, '2026-12月 保證1體！怪物彈珠聖誕節×五等分的新娘'), [a[0]]);
     // 活動名稱另外寫到短名稱時兩段都算
     assert.deepEqual(X.pickSections(a, '2026-12月 五等分的新娘＆怪物彈珠聖誕節×五等分的新娘'), a);
+});
+
+test('主轉蛋標題沒寫名稱、另一個轉蛋有名稱 (2026-09 Love Live)：沒寫名稱的用原本的活動名稱，各算一場', () => {
+    const table = (n) => `<table><tbody><tr><th>角色名</th><th>稀有度</th></tr><tr><td>${n}</td><td>★6（獸神化前）</td></tr></tbody></table>`;
+    const html = '<h2>第2彈合作活動轉蛋開跑＆介紹合作活動角色！</h2>' + table('二彈甲')
+        + '<h2>轉蛋《Love Live! 系列第1彈》登場</h2>' + table('一彈甲');
+    const data = X.extractPoolData(html);
+    assert.deepEqual(X.separateGachas(data.collab), ['', 'Love Live! 系列第1彈']);
+    assert.deepEqual(X.splitArticleEvents({ event: '2026-09月 Love Live! 系列', date: '2026-09-01' }, data).map((e) => e.event),
+        ['2026-09月 Love Live! 系列', '2026-09月 Love Live! 系列第1彈']);
+    // 卡池：主活動只收第2彈，第1彈不再當成複刻子卡池
+    const r = X.planPoolChanges({ pools: [] }, [{ event: { event: '2026-09月 Love Live! 系列', date: '2026-09-01', tag: 'collab', source: 'u' }, data }]);
+    assert.deepEqual(r.data.pools.map((p) => [p.pool, p.chars]), [['Love Live! 系列', ['二彈甲']]]);
+});
+
+test('沒寫名稱的段落：原本的活動名稱和轉蛋名稱互相包含時不拆', () => {
+    const table = (n) => `<table><tbody><tr><th>角色名</th><th>稀有度</th></tr><tr><td>${n}</td><td>★6（獸神化前）</td></tr></tbody></table>`;
+    const data = X.extractPoolData('<h2>轉蛋「作品X」開跑</h2>' + table('甲') + '<h2>第1彈合作活動的轉蛋再度登場！</h2>' + table('乙'));
+    assert.equal(X.splitArticleEvents({ event: '2027-01月 保證1體！作品X' }, data).length, 1);
+    assert.equal(X.splitArticleEvents({ event: '2027-01月 作品X 第2彈' }, data).length, 1);
+    assert.deepEqual(X.splitArticleEvents({ event: '2027-01月 別的名稱' }, data).map((e) => e.event), ['2027-01月 作品X', '2027-01月 別的名稱']);
 });

@@ -25,7 +25,7 @@ on:
         type: string
         default: '2023-09-01'
       recheck:
-        description: '重讀公告 (官網公告網址，逗號分隔；處理過的也重讀，補上清單還沒有的分開轉蛋，不改既有活動)'
+        description: '重讀公告 (官網公告網址，逗號分隔；只對還在公告列表第一頁的有效。處理過的也重讀，補上清單還沒有的分開轉蛋，不改既有活動)'
         type: string
         default: ''
       fill_events:

@@ -174,3 +174,19 @@ test('合併：同一篇公告拆成好幾場活動 → 名稱互相包含也各
     const single = P.mergeEvents([{ event: '改過的名稱', date: '2026-12-18', source: 'https://x/one' }], [{ ...quint, source: 'https://x/one' }]);
     assert.deepEqual(single.added, []);
 });
+
+test('合併：同篇拆出的活動先比完全相同的名稱 (清單只有短名稱那場時，不會被長名稱搶走再重複新增)', () => {
+    const src = 'https://x/jj';
+    const main = { event: '2026-07月 咒術迴戰', date: '2026-07-14', endDate: '2026-08-02', tag: 'collab', source: src };
+    const star = { event: '2026-07月 STARLIGHT MIRAGE×劇場版 咒術迴戰 0', date: '2026-07-14', endDate: '2026-08-02', tag: 'collab', source: src };
+    const r = P.mergeEvents([{ ...main }], [main, star]);
+    assert.deepEqual(r.added.map((e) => e.event), [star.event]);
+    assert.equal(r.events.filter((e) => e.event === main.event).length, 1);
+    assert.equal(r.links.find((l) => l.scraped === star).event.event, star.event);
+    // 管理員手動建、沒貼公告的短名稱活動：補上來源，長名稱那場新增
+    const x = { event: '2027-03月 作品X', date: '2027-03-01', endDate: '2027-03-10', tag: 'collab', source: 'https://x/x' };
+    const xx = { ...x, event: '2027-03月 超獸神祭×作品X' };
+    const r2 = P.mergeEvents([{ event: x.event, date: x.date }], [xx, x]);
+    assert.deepEqual(r2.added.map((e) => e.event), [xx.event]);
+    assert.equal(r2.events.find((e) => e.event === x.event).source, 'https://x/x');
+});
