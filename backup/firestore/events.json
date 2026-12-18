@@ -1,6 +1,13 @@
 {
   "events": [
     {
+      "date": "2026-12-18",
+      "endDate": "2027-01-02",
+      "event": "2026-12月 保證1體！怪物彈珠聖誕節×五等分的新娘",
+      "source": "https://www.monster-strike.com.tw/news/20261217_5h.html",
+      "tag": "collab"
+    },
+    {
       "date": "2026-12-16",
       "endDate": "2026-12-18",
       "event": "2026-12月 MIDNIGHT PARTY",
@@ -1084,6 +1091,6 @@
     }
   ],
   "updatedAt": {
-    "__timestamp__": "2026-12-16T00:07:14.624Z"
+    "__timestamp__": "2026-12-17T10:51:17.382Z"
   }
 }
