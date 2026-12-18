@@ -3,58 +3,99 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>轉蛋資料庫 - 行事曆</title>
+    <title>轉蛋資料庫－行事曆</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
     <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
-    <!-- 外觀（深色／淺色／跟隨系統）：載入樣式前先套用，開頁不閃。由懸浮工具箱選單切換，5 個工具共用 ms.shared.theme -->
+    <!-- 外觀（深色／淺色／跟隨系統）：載入樣式前先套用，開頁不閃。由頂列工具箱選單切換，5 個工具共用 ms.shared.theme -->
     <script>(function () { try { var t = localStorage.getItem('ms.shared.theme'); if (t === 'light' || t === 'dark') document.documentElement.setAttribute('data-theme', t); } catch (e) {} })();</script>
     <!-- 工具組共用風格（由工具箱提供，改一處五個工具一起變） -->
     <link rel="stylesheet" href="/monster-strike-toolbox/theme.css">
     <link rel="stylesheet" href="css/style.css">
 </head>
-<body class="ms-page ms-has-dock">
+<body class="ms-page ms-compact gacha-data">
 
     <div class="container main-container ms-shell">
-        <header class="app-header ms-header">
-            <div class="ms-header-icon" aria-hidden="true">🗂️</div>
-            <h1 class="ms-title">怪物彈珠轉蛋資料庫</h1>
-            <p class="app-subtitle ms-subtitle">抽卡統計的附屬工具：轉蛋活動行事曆、卡池與抽到的角色</p>
-
-            <div id="cloudStatus" class="cloud-status ms-auth-status">
-                <span id="statusDot" class="status-dot"></span>
-                <span id="cloudStatusText">讀取活動清單中...</span>
+        <div class="page-bar">
+            <nav class="ms-float page-tools" aria-label="其他工具與連結">
+                <div class="toolbox-menu-wrapper">
+                    <button type="button" class="toolbox-main-btn" aria-haspopup="true" aria-expanded="false">
+                        <i class="bi bi-tools" aria-hidden="true"></i> 工具箱
+                    </button>
+                    <div class="toolbox-items-list">
+                        <a href="/monster-strike-toolbox/" class="toolbox-item toolbox-home">
+                            <i class="bi bi-house-fill" aria-hidden="true"></i> 工具箱首頁
+                        </a>
+                        <a href="/monster-strike-toolbox/fruit-assign/" class="toolbox-item">
+                            <i class="bi bi-apple" aria-hidden="true"></i> 果實分配
+                        </a>
+                        <a href="/monster-strike-toolbox/gacha/" class="toolbox-item">
+                            <i class="bi bi-bar-chart-line-fill" aria-hidden="true"></i> 抽卡統計
+                        </a>
+                        <a href="/monster-strike-gacha-data/" class="toolbox-item active">
+                            <i class="bi bi-archive-fill" aria-hidden="true"></i> 轉蛋資料庫 (現行)
+                        </a>
+                        <a href="/monster-strike-toolbox/bond/" class="toolbox-item">
+                            <i class="bi bi-people" aria-hidden="true"></i> 羈絆場次工具
+                        </a>
+                    </div>
+                </div>
+            </nav>
+            <button type="button" id="howto-toggle" aria-expanded="false" aria-controls="howto" hidden>
+                <i class="bi bi-question-circle" aria-hidden="true"></i> 怎麼用
+            </button>
+        </div>
+        <header class="app-header ms-header ms-toolhead">
+            <div class="ms-header-icon" aria-hidden="true"><i class="bi bi-archive"></i></div>
+            <div class="ms-toolhead-id">
+                <h1 class="ms-title">轉蛋資料庫</h1>
+                <nav class="page-tabs" aria-label="轉蛋資料庫頁面">
+                    <a href="./" class="page-tab active" aria-current="page"><i class="bi bi-calendar-event" aria-hidden="true"></i> 行事曆</a>
+                    <a href="characters.html" class="page-tab"><i class="bi bi-book" aria-hidden="true"></i> 抽到的角色</a>
+                    <a href="owned.html" class="page-tab"><i class="bi bi-collection" aria-hidden="true"></i> 我的角色</a>
+                </nav>
             </div>
+            <div class="ms-toolhead-side">
+                <div id="cloudStatus" class="cloud-status ms-auth-status" role="status">
+                    <span id="statusDot" class="status-dot status-saving"></span>
+                    <span id="cloudStatusText">確認登入中…</span>
+                </div>
 
-            <div id="auth-container" class="ms-auth">
-                <button type="button" id="google-login-btn" class="auth-btn login ms-login-btn">
-                    <i class="bi bi-google"></i> 登入 Google 帳號以顯示雲端抽卡紀錄
-                </button>
-                <div id="user-info" class="ms-user-chip" hidden>
-                    <img id="user-avatar" alt="" class="ms-avatar" width="32" height="32" hidden>
-                    <span id="user-display-name" class="fw-bold"></span>
-                    <span id="admin-badge" class="admin-badge" hidden>管理員</span>
-                    <button type="button" id="logout-btn" class="ms-btn ms-btn-sm ms-btn-ghost">登出</button>
+                <div id="auth-container" class="ms-auth">
+                    <button type="button" id="google-login-btn" class="auth-btn login ms-login-btn" title="Google 登入，讀取雲端抽卡紀錄" aria-label="Google 登入，讀取雲端抽卡紀錄">
+                        <i class="bi bi-google" aria-hidden="true"></i> Google 登入
+                    </button>
+                    <div id="user-info" class="ms-user-chip" hidden>
+                        <img id="user-avatar" alt="" class="ms-avatar" width="32" height="32" hidden>
+                        <span class="data-user-name">
+                            <span id="user-display-name" class="fw-bold"></span>
+                            <span id="admin-badge" class="admin-badge" hidden>管理員</span>
+                        </span>
+                        <button type="button" id="logout-btn" class="ms-btn ms-btn-sm ms-btn-ghost">登出</button>
+                    </div>
                 </div>
             </div>
         </header>
+        <details class="ms-howto" id="howto">
+            <summary>怎麼用</summary>
+            <div class="ms-howto-body">
+                <p>選擇月份和帳號，查看各活動投入的抽數。點活動可查看期間、這期卡池和抽卡紀錄。</p>
+                <p>未勾選「顯示全部活動」時，仍會顯示有抽數、免費、進行中及尚未開始的活動。</p>
+                <p>活動清單是公開資料。個人抽卡紀錄取自這台裝置，登入 Google 後會讀取雲端紀錄。</p>
+            </div>
+        </details>
 
-        <nav class="page-tabs" aria-label="頁面">
-            <a href="./" class="page-tab active" aria-current="page">📅 行事曆</a>
-            <a href="characters.html" class="page-tab">📖 角色</a>
-            <a href="owned.html" class="page-tab">👥 我的角色</a>
-        </nav>
-
-        <div class="section-card ms-card">
+        <main class="section-card ms-card" aria-labelledby="month-title">
             <!-- 月份切換與篩選 -->
             <div class="calendar-toolbar">
+                <h2 class="visually-hidden">行事曆</h2>
                 <div class="month-nav">
-                    <button type="button" class="btn btn-outline-secondary btn-sm" id="prev-month" aria-label="上個月"><i class="bi bi-chevron-left"></i></button>
+                    <button type="button" class="btn btn-outline-secondary btn-sm" id="prev-month" aria-label="上個月"><i class="bi bi-chevron-left" aria-hidden="true"></i></button>
                     <div class="month-picker-wrap">
-                        <button type="button" id="month-title" class="month-title" aria-haspopup="dialog" aria-expanded="false" title="選擇年月"></button>
+                        <button type="button" id="month-title" class="month-title" aria-haspopup="dialog" aria-expanded="false" title="選擇年月" aria-controls="month-picker"></button>
                         <div id="month-picker" class="month-picker" role="dialog" aria-label="選擇年月" hidden></div>
                     </div>
-                    <button type="button" class="btn btn-outline-secondary btn-sm" id="next-month" aria-label="下個月"><i class="bi bi-chevron-right"></i></button>
+                    <button type="button" class="btn btn-outline-secondary btn-sm" id="next-month" aria-label="下個月"><i class="bi bi-chevron-right" aria-hidden="true"></i></button>
                     <button type="button" class="btn btn-outline-secondary btn-sm" id="today-btn">今天</button>
                 </div>
                 <div class="toolbar-filters">
@@ -63,9 +104,10 @@
                         <option value="all">全部帳號</option>
                     </select>
                     <div class="form-check show-all-check">
-                        <input class="form-check-input" type="checkbox" id="show-all-events" checked disabled>
+                        <input class="form-check-input" type="checkbox" id="show-all-events" aria-describedby="show-all-hint" checked disabled>
                         <label class="form-check-label" for="show-all-events">顯示全部活動</label>
                     </div>
+                    <span id="show-all-hint" class="show-all-hint">正在讀取抽卡紀錄…</span>
                 </div>
             </div>
 
@@ -74,9 +116,12 @@
                 <span class="legend-item"><span class="legend-dot tag-collab"></span>合作</span>
                 <span class="legend-item"><span class="legend-dot tag-free"></span>免費</span>
                 <span class="legend-item"><span class="legend-dot tag-orb"></span>寶珠</span>
-                <span id="show-all-hint" class="show-all-hint">有抽卡紀錄後，可以只看參與過的活動</span>
-                <span id="records-source" class="records-source"></span>
+                <div class="calendar-sources">
+                    <span id="events-source">活動清單　讀取中…</span>
+                    <span id="records-source" class="records-source">抽卡紀錄　讀取中…</span>
+                </div>
             </div>
+            <p id="calendar-empty" hidden></p>
 
             <!-- 桌機：月曆格 -->
             <div class="calendar-grid" id="calendar-grid">
@@ -88,11 +133,16 @@
 
             <!-- 手機：依日期排列的清單 -->
             <ul class="month-list" id="month-list"></ul>
-        </div>
+        </main>
 
-        <footer class="site-footer">
-            <p>本網站為非官方的粉絲製作工具，與遊戲官方無關。活動與卡池資料整理自<a href="https://www.monster-strike.com.tw/news/" target="_blank" rel="noopener">台版官網公告</a>。</p>
-            <p>《怪物彈珠》（モンスターストライク）相關名稱、角色與商標之著作權均屬 &copy; mixi 及各權利人所有。</p>
+        <footer class="site-footer ms-footer">
+            <div>
+                <p>本網站為非官方的粉絲製作工具，與遊戲官方無關。活動與卡池資料整理自<a href="https://www.monster-strike.com.tw/news/" target="_blank" rel="noopener">台版官網公告</a>。</p>
+                <p>《怪物彈珠》（モンスターストライク）相關名稱、角色與商標之著作權均屬 &copy; mixi 及各權利人所有。</p>
+            </div>
+            <a href="https://github.com/emily4027/monster-strike-gacha-data" target="_blank" rel="noopener" class="github-project-link">
+                <i class="bi bi-github" aria-hidden="true"></i> GitHub
+            </a>
         </footer>
     </div>
 
@@ -101,7 +151,7 @@
         <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
             <div class="modal-content">
                 <div class="modal-header">
-                    <h5 class="modal-title" id="event-modal-title"></h5>
+                    <h2 class="modal-title fs-5" id="event-modal-title"></h2>
                     <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="關閉"></button>
                 </div>
                 <div class="modal-body" id="event-modal-body"></div>
@@ -109,52 +159,7 @@
         </div>
     </div>
 
-    <!-- 浮動列：手機在底部固定一列（不蓋內容），桌機在右下角 -->
-    <nav class="ms-float" aria-label="其他工具與連結">
-        <!-- 懸浮工具箱菜單 (工具連結會改用工具箱 tools.js 的清單；讀不到時使用下面的連結) -->
-        <div class="toolbox-menu-wrapper">
-            <div class="toolbox-items-list">
-                <a href="https://emily4027.github.io/monster-strike-toolbox/" class="toolbox-item toolbox-home">
-                    <i class="bi bi-house-fill"></i> 工具箱首頁
-                </a>
-                <a href="https://emily4027.github.io/monster-strike-toolbox/fruit-assign/" class="toolbox-item">
-                    <i class="bi bi-apple"></i> 果實分配
-                </a>
-                <a href="https://emily4027.github.io/monster-strike-toolbox/gacha/" class="toolbox-item">
-                    <i class="bi bi-bar-chart-line-fill"></i> 抽卡統計
-                </a>
-                <a href="https://emily4027.github.io/monster-strike-gacha-data/" class="toolbox-item active">
-                    <i class="bi bi-archive-fill"></i> 轉蛋資料庫 (現行)
-                </a>
-                <a href="https://emily4027.github.io/monster-strike-toolbox/bond/" class="toolbox-item">
-                    🤝 羈絆場次工具
-                </a>
-            </div>
-            <button type="button" class="toolbox-main-btn" aria-haspopup="true" aria-expanded="false">
-                <i class="bi bi-tools"></i> 工具箱
-            </button>
-        </div>
-
-        <a href="https://github.com/emily4027/monster-strike-gacha-data" target="_blank" rel="noopener" class="github-project-link" title="前往 GitHub 專案頁面">
-            <i class="bi bi-github"></i> GitHub
-        </a>
-    </nav>
-    <script>
-        // 備援：shared.js 沒載入時自己處理工具箱開關（點按鈕開／關、點選單外或按 Esc 關閉）；
-        // shared.js 已處理（外框有 data-toolbox-bound）就跳過
-        window.addEventListener('load', () => {
-            const wrap = document.querySelector('.ms-float .toolbox-menu-wrapper');
-            const btn = wrap && wrap.querySelector('.toolbox-main-btn');
-            if (!btn || wrap.hasAttribute('data-toolbox-bound')) return;
-            wrap.setAttribute('data-toolbox-bound', 'fallback');
-            const setOpen = (open) => { wrap.classList.toggle('is-open', open); btn.setAttribute('aria-expanded', String(open)); };
-            btn.addEventListener('click', () => setOpen(!wrap.classList.contains('is-open')));
-            document.addEventListener('pointerdown', (e) => { if (!wrap.contains(e.target)) setOpen(false); });
-            document.addEventListener('keydown', (e) => { if (e.key === 'Escape') setOpen(false); });
-        });
-    </script>
-
-    <div id="toast-message"></div>
+    <div id="toast-message" role="status"></div>
 
     <script type="module" src="js/firebase.js"></script>
     <script src="pools.js" defer></script>

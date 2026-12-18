@@ -1,10 +1,10 @@
 // =====================================================
-// 兩個頁面 (行事曆、角色) 共用的程式：window.Shared
+// 三個頁面 (行事曆、抽到的角色、我的角色) 共用的程式：window.Shared
 //   - 建立元素、localStorage
 //   - 讀取資料：活動清單、抽卡紀錄、卡池、屬性、名稱修正
 //   - 管理員的寫入：名稱修正 (saveNameFix)、編輯活動 (saveEventEdit)；抽卡紀錄絕對不寫入
 //   - 登入 / 登出、管理員判斷、雲端狀態
-//   - 懸浮工具箱選單
+//   - 頂列工具箱選單
 // 需要先載入 firebase.js (module) 和 pools.js。
 // =====================================================
 (function (root) {
@@ -295,6 +295,7 @@
         $('google-login-btn').hidden = !!user;
         $('user-info').hidden = !user;
         $('user-display-name').textContent = user ? (user.displayName || '已登入') : '';
+        $('user-display-name').title = $('user-display-name').textContent;
         const avatar = $('user-avatar');
         if (user && user.photoURL) avatar.src = user.photoURL; else avatar.removeAttribute('src');
         avatar.hidden = !(user && user.photoURL);
@@ -333,13 +334,52 @@
     }
 
     // =====================================================
-    // 懸浮工具箱：交給工具箱共用檔重建連結 (清單裡還沒有這個工具時補在最後)；
+    // 頂列工具箱：交給工具箱共用檔重建連結 (清單裡還沒有這個工具時補在最後)；
     // 共用檔沒載入或讀不到 tools.js 時維持 HTML 裡的連結
     // =====================================================
     function loadToolboxMenu() {
         if (MS && MS.loadToolboxMenu) MS.loadToolboxMenu(THIS_TOOL.id, { fallbackTool: THIS_TOOL });
         else console.warn('[TOOLBOX] 共用檔 shared.js 沒載入，使用內建連結');
     }
+
+    function initPageBar() {
+        const help = document.getElementById('howto');
+        const toggle = document.getElementById('howto-toggle');
+        if (help && toggle) {
+            const sync = () => toggle.setAttribute('aria-expanded', String(help.open));
+            const fromHash = () => {
+                if (root.location.hash === '#howto') help.open = true;
+                sync();
+            };
+            toggle.addEventListener('click', () => { help.open = !help.open; sync(); });
+            help.addEventListener('toggle', sync);
+            root.addEventListener('hashchange', fromHash);
+            fromHash();
+            help.querySelector('summary').hidden = true;
+            toggle.hidden = false;
+        }
+
+        // 等共用選單初始化後才決定是否需要備援。
+        root.addEventListener('load', () => {
+            const wrap = document.querySelector('.ms-float .toolbox-menu-wrapper');
+            if (!wrap || wrap.hasAttribute('data-toolbox-bound')) return;
+            const button = wrap.querySelector('.toolbox-main-btn');
+            wrap.setAttribute('data-toolbox-bound', 'fallback');
+            function setOpen(open) {
+                wrap.classList.toggle('is-open', open);
+                button.setAttribute('aria-expanded', String(open));
+            }
+            button.addEventListener('click', () => setOpen(!wrap.classList.contains('is-open')));
+            document.addEventListener('pointerdown', e => { if (!wrap.contains(e.target)) setOpen(false); });
+            document.addEventListener('keydown', e => {
+                if (e.key === 'Escape' && wrap.classList.contains('is-open')) {
+                    setOpen(false);
+                    button.focus();
+                }
+            });
+        });
+    }
+    if (root.document && root.addEventListener) initPageBar();
 
     const poolsForEventCount = (pools, eventName) => root.CharacterPools.poolsForEvent(pools, eventName).length;
 

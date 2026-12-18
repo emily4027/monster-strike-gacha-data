@@ -1,20 +1,48 @@
-.page-tabs { flex-wrap: wrap; }
-.owned-site-header { flex-direction: row; flex-wrap: wrap; text-align: start; }
-.owned-site-header .ms-auth { margin-top: 0; }
-.owned-site-name { margin: 0 auto 0 0; font-weight: 700; }
 .owned-main { display: flex; flex-direction: column; gap: .875rem; }
-.owned-main [hidden] { display: none; }
-.owned-main h1 { font-size: 1.65rem; margin: 0; }
+.owned-heading h2 { font-size: 18px; font-weight: 700; margin: 0; }
 .owned-main h3 { font-size: 1.2rem; margin: 0; }
 .owned-main p { margin: 0; }
-.owned-intro p { margin-top: .35rem; color: var(--ms-text-muted); }
-#owned-editor, .owned-section { display: grid; gap: .75rem; min-width: 0; }
+#owned-editor, .owned-section { display: grid; grid-template-columns: minmax(0, 1fr); gap: .75rem; min-width: 0; }
 .owned-main fieldset { min-width: 0; }
 .owned-section label, .owned-disclosure label { font-weight: 600; overflow-wrap: anywhere; }
-.owned-account-bar, .owned-toolbar { display: grid; align-items: center; gap: .5rem; }
-.owned-account-bar { grid-template-columns: minmax(0, 16rem) auto auto; justify-content: start; }
-.owned-toolbar { grid-template-columns: minmax(0, 1fr) auto auto; }
-.owned-account-bar > select, .owned-toolbar > :is(input, select) { min-width: 0; text-overflow: ellipsis; }
+#owned-editor { gap: 16px; }
+.owned-heading, .owned-summary, #unit-active-filters { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.owned-workspace, .owned-account-bar, .owned-toolbar { display: grid; align-items: center; gap: 8px; min-width: 0; }
+.owned-account-bar label, .owned-toolbar label { display: none; }
+.owned-account-bar { grid-template-columns: minmax(0, 220px) auto; justify-content: start; }
+.owned-toolbar { grid-template-columns: minmax(0, 1fr) auto 152px; }
+#unit-filter { min-width: 72px; }
+#unit-sort { width: 100%; min-width: 0; text-overflow: clip; }
+#unit-active-filters { font-size: 14px; color: var(--ms-text-muted); }
+#unit-unlinked, #unit-link-notice, .owned-tile-warning {
+    background: var(--tag-orb-bg);
+    color: var(--tag-orb-text);
+    font-weight: 600;
+    font-size: 13px;
+    border-radius: 6px;
+    overflow-wrap: anywhere;
+}
+#unit-unlinked { padding: 6px 8px; font-size: 14px; border: 1px solid var(--tag-orb); }
+#unit-link-notice { padding: 8px; }
+#unit-show-all { justify-self: center; }
+.owned-danger { border-top: 1px solid var(--ms-border); padding-top: 8px; }
+#owned-error, #unit-dialog-error { color: var(--ms-danger); background: var(--ms-danger-soft); }
+@media (min-width: 1024px) {
+    #owned-editor { gap: 20px; }
+    .owned-workspace { gap: 12px; }
+    .owned-workspace:has(#unit-add[hidden]) { grid-template-columns: auto minmax(0, 1fr); }
+    .owned-workspace:has(#unit-add[hidden]) #owned-units:not([hidden]) { display: contents; }
+    #owned-units > :not(.owned-toolbar), #accounts-empty { grid-column: 1 / -1; }
+    .owned-account-bar { grid-template-columns: 220px auto; }
+    .owned-account-bar label, .owned-toolbar label {
+        display: block;
+        grid-row: 1;
+        font-size: 14px;
+        font-weight: 600;
+        color: var(--ms-text-muted);
+    }
+    #account-select, #account-count { grid-row: 2; }
+}
 .owned-count, .owned-result-count { color: var(--ms-text-muted); font-size: .875rem; }
 .owned-count { white-space: nowrap; }
 .owned-empty { text-align: center; color: var(--ms-text-muted); padding: 1.25rem .5rem; }
@@ -25,6 +53,9 @@
 .owned-main :is(button, select, .form-control) { min-height: 44px; }
 .owned-main button { min-width: 44px; }
 .owned-main > button { align-self: start; }
+.owned-main .ms-btn { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.owned-workspace { grid-template-columns: minmax(0, 1fr); margin-bottom: 0; }
+.owned-actions > span { min-width: 0; overflow-wrap: anywhere; }
 .owned-panel {
     background: var(--ms-surface);
     border: 1px solid var(--ms-border);
@@ -33,7 +64,7 @@
 }
 .owned-disclosure summary { min-height: 44px; padding-block: .65rem; font-weight: 600; cursor: pointer; }
 .owned-disclosure > :not(summary) { margin-block-start: .5rem; }
-.owned-disclosure { padding-block: 0; }
+.owned-disclosure { padding: 0; border: 0; border-top: 1px solid var(--ms-border); background: none; border-radius: 0; }
 .owned-disclosure[open] { padding-block-end: .75rem; }
 .owned-filter-elements { display: flex; flex-wrap: wrap; gap: .5rem; }
 .owned-filter-elements > label {
@@ -57,14 +88,15 @@
     grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
     gap: .375rem;
     list-style: none;
-    padding: 0;
+    padding: 8px 0 0;
+    border-top: 1px solid var(--ms-border);
     margin: 0;
 }
 .owned-grid > li { display: flex; min-width: 0; }
 .owned-tile {
     --tile-color: #7e8799;
     width: 100%;
-    min-height: 5.125rem;
+    grid-template-columns: minmax(0, 1fr);
     padding: .55rem .35rem;
     display: grid;
     align-content: center;
@@ -93,8 +125,8 @@
     font-weight: 700;
 }
 .owned-tile-subtitle {
-    color: var(--ms-text-muted);
-    font-size: .75rem;
+    color: var(--ms-text);
+    font-size: 13px;
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
@@ -138,21 +170,20 @@
     padding: .5rem .75rem;
     overflow-wrap: anywhere;
 }
+
+.owned-main .owned-tile { min-height: 76px; }
+@media (min-width: 768px) {
+    .owned-grid { grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); }
+}
 @media (max-width: 767.98px) {
-    .ms-shell { padding-bottom: calc(var(--ms-sp-6) + var(--ms-dock-h) + env(safe-area-inset-bottom)); }
-    .ms-header button, .ms-float :is(button, a) { min-height: 44px; }
+    #owned-editor { gap: 8px; }
+    #owned-units { gap: 8px; }
+    .owned-account-bar { grid-template-columns: minmax(0, 1fr) auto; }
+    .owned-toolbar { grid-template-columns: auto minmax(0, 1fr); }
+    #unit-search { grid-column: 1 / -1; }
+    #unit-unlinked { width: 100%; }
+    #unit-add .owned-row { display: grid; grid-template-columns: minmax(0, 1fr); }
+    #unit-add button { justify-self: end; }
 }
-@media (max-width: 480px) {
-    .ms-shell { padding-inline: .625rem; }
-    .page-tab { padding-inline: .75rem; min-height: 44px; }
-    .owned-account-bar { grid-template-columns: minmax(0, 1fr) auto auto; }
-    .owned-toolbar { grid-template-columns: minmax(0, 1fr) auto minmax(6.5rem, 40%); }
-    .owned-toolbar, .owned-account-bar { gap: .375rem; font-size: .875rem; }
-    .owned-toolbar :is(input, select, button), .owned-account-bar :is(select, button) { font-size: inherit; }
-    .owned-toolbar button, .owned-account-bar button { padding-inline: .55rem; }
-    .owned-toolbar select { padding-inline: .45rem 1.45rem; background-position: right .35rem center; }
-}
-@media (max-width: 359px) {
-    .owned-toolbar { grid-template-columns: minmax(0, 1fr) auto; }
-    #unit-sort { grid-column: 1 / -1; }
-}
+@media (max-width: 479.98px) { .owned-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@media (max-width: 359.98px) { .owned-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }

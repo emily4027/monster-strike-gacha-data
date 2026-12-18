@@ -384,13 +384,18 @@
             $('unit-rename').disabled = rosterLoading;
             $('unit-link').hidden = !rosterReady || unit.cid !== null;
             const candidates = linkCandidates(picker, unit, rosterReady);
+            const notice = $('unit-link-notice');
+            notice.hidden = unit.cid !== null;
+            notice.textContent = rosterReady && !candidates.length
+                ? '⚠ 尚未對應角色資料庫。角色資料庫可能尚未收錄這個角色，可先保留自訂名稱。'
+                : '⚠ 尚未對應角色資料庫';
             const hints = $('unit-link-hints');
             hints.hidden = !candidates.length;
             const labels = V.choiceLabels(candidates, P.displayForms);
             hints.replaceChildren(...candidates.map((candidate, index) => {
                 const hint = S.el('div', 'owned-actions');
                 hint.append(S.el('span', '', '角色資料庫裡有同名角色：' + labels[index]),
-                    button('對應', () => saveLink(candidate), 'ms-btn'));
+                    button('對應', () => saveLink(candidate), 'ms-btn ms-btn-primary'));
                 return hint;
             }));
         }
@@ -433,6 +438,8 @@
 
         function setAddOpen(open) {
             addForm.hidden = !open;
+            addToggle.textContent = open ? '收合新增' : '＋ 新增角色';
+            addToggle.classList.toggle('ms-btn-primary', !open);
             addToggle.setAttribute('aria-expanded', String(open));
         }
 
@@ -451,6 +458,17 @@
             filterButton.textContent = active ? '篩選●' : '篩選';
             filterButton.setAttribute('aria-label', active ? '篩選（啟用中）' : '篩選');
             filterButton.classList.toggle('is-active', active);
+            const text = [filters.elements.join('、'), filters.status === 'tagged' ? '有註記' : ''].filter(Boolean).join('・');
+            $('unit-filter-text').textContent = text;
+            $('unit-active-filters').hidden = !text;
+        }
+
+        const unlinked = $('unit-unlinked');
+        function showUnits(status, clearSearch) {
+            if (clearSearch) unitSearch.value = '';
+            filters = { elements: [], status };
+            updateFilterButton();
+            renderGrid();
         }
 
         function renderGrid() {
@@ -461,8 +479,18 @@
             const selectedId = accountId;
             $('account-count').textContent = rows.length + ' 隻';
             $('unit-count').textContent = '顯示 ' + shown.length + '／總 ' + rows.length + ' 隻';
+            const unlinkedCount = rows.filter(({ unit }) => unit.cid === null).length;
+            const onlyUnlinked = filters.status === 'unlinked';
+            unlinked.hidden = !unlinkedCount && !onlyUnlinked;
+            unlinked.setAttribute('aria-pressed', String(onlyUnlinked));
+            unlinked.textContent = onlyUnlinked ? '⚠ 只看未對應角色　顯示全部'
+                : `⚠ ${unlinkedCount} 隻角色尚未對應資料庫　查看 ›`;
             const empty = $('units-empty');
-            empty.textContent = rows.length ? '沒有符合搜尋或篩選條件的角色。' : '這個帳號還沒有角色。';
+            const noneLeft = onlyUnlinked && !unlinkedCount;
+            empty.textContent = noneLeft ? '目前沒有未對應角色。'
+                : rows.length ? '沒有符合搜尋或篩選條件的角色。' : '這個帳號還沒有角色。';
+            $('unit-show-all').hidden = shown.length > 0 || (!rows.length && !onlyUnlinked);
+            $('unit-show-all').textContent = noneLeft ? '顯示全部角色' : '清除搜尋與篩選';
             empty.hidden = shown.length > 0;
             const grid = $('active-units');
             const focusedId = document.activeElement?.dataset?.ownedUnit;
@@ -474,7 +502,13 @@
                 tile.dataset.element = entry.character?.element || '';
                 tile.append(S.el('span', 'owned-tile-name', entry.name));
                 const subtitle = subtitles.get(entry.unit.id);
-                if (subtitle) tile.append(S.el('span', 'owned-tile-subtitle', subtitle));
+                const missing = entry.unit.cid === null;
+                const caption = missing && subtitle === '⚠ 未對應' ? '' : subtitle;
+                if (caption) tile.append(S.el('span', 'owned-tile-subtitle', caption));
+                if (missing) tile.append(S.el('span', 'owned-tile-warning', '⚠ 未對應'));
+                const element = tile.dataset.element;
+                tile.setAttribute('aria-label', [entry.name, caption, element && element + '屬性',
+                    missing && '未對應角色資料庫', '查看角色詳情'].filter(Boolean).join('，'));
                 row.append(tile);
                 return row;
             });
@@ -699,7 +733,7 @@
                 renderChoices();
                 render();
             }
-            S.setStatus(user ? 'offline' : 'local', user ? '正在讀取雲端角色資料…' : '存在這台裝置');
+            S.setStatus(user ? 'saving' : 'local', user ? '正在讀取雲端角色資料…' : '存在這台裝置');
             try {
                 const nextStore = user ? cloudStore(user.uid, activeRevision) : localStore;
                 const loaded = user ? await nextStore.importLocal() : nextStore.read();
@@ -800,6 +834,19 @@
             setAddOpen(addForm.hidden);
             if (!addForm.hidden) search.focus();
         });
+        unlinked.addEventListener('click', () => {
+            showUnits(filters.status === 'unlinked' ? '' : 'unlinked', true);
+            if (unlinked.hidden) unitSearch.focus();
+        });
+        $('unit-show-all').addEventListener('click', () => {
+            showUnits('', true);
+            unitSearch.focus();
+        });
+        $('unit-filter-clear').addEventListener('click', () => {
+            showUnits('', false);
+            filterButton.focus();
+        });
+        filterDialog.addEventListener('close', () => filterButton.focus());
         unitSearch.addEventListener('input', renderGrid);
         unitSort.addEventListener('change', renderGrid);
         filterButton.addEventListener('click', () => {
@@ -871,6 +918,7 @@
                 if (linking && !picked.cid) throw new Error('請選擇要對應的角色版本。');
             } catch (cause) {
                 showUnitDialogError(cause.message);
+                editChoice.focus();
                 return;
             }
             if (linking && !useRosterName.checked) picked.name = unit.name;
@@ -928,18 +976,11 @@
             if (event.key === P.NAME_MODE_KEY) render();
         });
 
-        if (!root.MSShared) {
-            const toggle = document.querySelector('.toolbox-main-btn');
-            toggle.addEventListener('click', () => {
-                const open = toggle.parentElement.classList.toggle('is-open');
-                toggle.setAttribute('aria-expanded', String(open));
-            });
-        }
         S.loadToolboxMenu();
         renderChoices();
         openFor(null);
         S.initAuth(openFor).then((available) => {
-            if (!available && ready) S.setStatus('local', '存在這台裝置（登入暫時無法使用）');
+            if (!available && ready) S.setStatus('error', '存在這台裝置（登入暫時無法使用）');
         });
         Promise.allSettled([S.loadRoster(), S.loadNameFixes()]).then(([roster, fixes]) => {
             nameFixes = fixes.value;

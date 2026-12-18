@@ -3,190 +3,198 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>轉蛋資料庫 - 角色</title>
+    <title>轉蛋資料庫－抽到的角色</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
     <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
-    <!-- 外觀（深色／淺色／跟隨系統）：載入樣式前先套用，開頁不閃。由懸浮工具箱選單切換，5 個工具共用 ms.shared.theme -->
+    <!-- 外觀（深色／淺色／跟隨系統）：載入樣式前先套用，開頁不閃。由頂列工具箱選單切換，5 個工具共用 ms.shared.theme -->
     <script>(function () { try { var t = localStorage.getItem('ms.shared.theme'); if (t === 'light' || t === 'dark') document.documentElement.setAttribute('data-theme', t); } catch (e) {} })();</script>
     <!-- 工具組共用風格（由工具箱提供，改一處五個工具一起變） -->
     <link rel="stylesheet" href="/monster-strike-toolbox/theme.css">
     <link rel="stylesheet" href="css/style.css">
     <link rel="stylesheet" href="css/characters.css">
 </head>
-<body class="ms-page ms-has-dock">
+<body class="ms-page ms-compact gacha-data">
 
     <div class="container main-container ms-shell">
-        <header class="app-header ms-header">
-            <div class="ms-header-icon" aria-hidden="true">🗂️</div>
-            <h1 class="ms-title">怪物彈珠轉蛋資料庫</h1>
-            <p class="app-subtitle ms-subtitle">抽卡統計的附屬工具：轉蛋活動行事曆、卡池與抽到的角色</p>
-
-            <div id="cloudStatus" class="cloud-status ms-auth-status">
-                <span id="statusDot" class="status-dot"></span>
-                <span id="cloudStatusText">連線中...</span>
+        <div class="page-bar">
+            <nav class="ms-float page-tools" aria-label="其他工具與連結">
+                <div class="toolbox-menu-wrapper">
+                    <button type="button" class="toolbox-main-btn" aria-haspopup="true" aria-expanded="false">
+                        <i class="bi bi-tools" aria-hidden="true"></i> 工具箱
+                    </button>
+                    <div class="toolbox-items-list">
+                        <a href="/monster-strike-toolbox/" class="toolbox-item toolbox-home">
+                            <i class="bi bi-house-fill" aria-hidden="true"></i> 工具箱首頁
+                        </a>
+                        <a href="/monster-strike-toolbox/fruit-assign/" class="toolbox-item">
+                            <i class="bi bi-apple" aria-hidden="true"></i> 果實分配
+                        </a>
+                        <a href="/monster-strike-toolbox/gacha/" class="toolbox-item">
+                            <i class="bi bi-bar-chart-line-fill" aria-hidden="true"></i> 抽卡統計
+                        </a>
+                        <a href="/monster-strike-gacha-data/" class="toolbox-item active">
+                            <i class="bi bi-archive-fill" aria-hidden="true"></i> 轉蛋資料庫 (現行)
+                        </a>
+                        <a href="/monster-strike-toolbox/bond/" class="toolbox-item">
+                            <i class="bi bi-people" aria-hidden="true"></i> 羈絆場次工具
+                        </a>
+                    </div>
+                </div>
+            </nav>
+            <button type="button" id="howto-toggle" aria-expanded="false" aria-controls="howto" hidden>
+                <i class="bi bi-question-circle" aria-hidden="true"></i> 怎麼用
+            </button>
+        </div>
+        <header class="app-header ms-header ms-toolhead">
+            <div class="ms-header-icon" aria-hidden="true"><i class="bi bi-archive"></i></div>
+            <div class="ms-toolhead-id">
+                <h1 class="ms-title">轉蛋資料庫</h1>
+                <nav class="page-tabs" aria-label="轉蛋資料庫頁面">
+                    <a href="./" class="page-tab"><i class="bi bi-calendar-event" aria-hidden="true"></i> 行事曆</a>
+                    <a href="characters.html" class="page-tab active" aria-current="page"><i class="bi bi-book" aria-hidden="true"></i> 抽到的角色</a>
+                    <a href="owned.html" class="page-tab"><i class="bi bi-collection" aria-hidden="true"></i> 我的角色</a>
+                </nav>
             </div>
+            <div class="ms-toolhead-side">
+                <div id="cloudStatus" class="cloud-status ms-auth-status" role="status">
+                    <span id="statusDot" class="status-dot status-saving"></span>
+                    <span id="cloudStatusText">確認登入中…</span>
+                </div>
 
-            <div id="auth-container" class="ms-auth">
-                <button type="button" id="google-login-btn" class="auth-btn login ms-login-btn">
-                    <i class="bi bi-google"></i> 登入 Google 帳號以讀取雲端紀錄
-                </button>
-                <div id="user-info" class="ms-user-chip" hidden>
-                    <img id="user-avatar" alt="" class="ms-avatar" width="32" height="32" hidden>
-                    <span id="user-display-name" class="fw-bold"></span>
-                    <span id="admin-badge" class="admin-badge" hidden>管理員</span>
-                    <button type="button" id="edit-mode-btn" class="btn btn-sm btn-outline-primary" aria-pressed="false" hidden>編輯模式</button>
-                    <button type="button" id="logout-btn" class="ms-btn ms-btn-sm ms-btn-ghost">登出</button>
-                </div>
-            </div>
-        </header>
-
-        <nav class="page-tabs" aria-label="頁面">
-            <a href="./" class="page-tab">📅 行事曆</a>
-            <a href="characters.html" class="page-tab active" aria-current="page">📖 角色</a>
-            <a href="owned.html" class="page-tab">👥 我的角色</a>
-        </nav>
-
-        <p class="page-intro normal-only">整理所有帳號在抽卡統計裡抽到的角色（只讀取，不會修改抽卡紀錄）。</p>
-
-        <!-- 資料來源提示 -->
-        <div id="source-notice" class="source-notice" hidden></div>
-
-        <!-- 篩選 -->
-        <div class="section-card ms-card">
-            <div class="filter-grid">
-                <div>
-                    <label for="search-input" class="form-label">搜尋角色</label>
-                    <input type="search" id="search-input" class="form-control" placeholder="名稱、形態或編號" autocomplete="off">
-                </div>
-                <div class="edit-only">
-                    <label for="issue-filter" class="form-label">狀況</label>
-                    <select id="issue-filter" class="form-select">
-                        <option value="">全部角色（有狀況的排前面）</option>
-                        <option value="issues">只看有狀況的</option>
-                        <option value="conflict">和名冊衝突、還沒套用</option>
-                        <option value="new">爬蟲新增、還沒確認</option>
-                        <option value="missing">抽卡紀錄有、名冊沒有</option>
-                        <option value="outside">名冊以外的角色（屬性表）</option>
-                        <option value="nopool">限定但沒有卡池資料</option>
-                        <option value="noelement">沒有屬性</option>
-                        <option value="similar">和別的角色只差一個字</option>
-                        <option value="nodex">還沒填圖鑑編號</option>
-                    </select>
-                </div>
-                <div class="normal-only">
-                    <label for="account-filter" class="form-label">帳號</label>
-                    <select id="account-filter" class="form-select">
-                        <option value="">全部帳號合計</option>
-                    </select>
-                </div>
-                <div class="normal-only">
-                    <label for="sort-select" class="form-label">排序</label>
-                    <select id="sort-select" class="form-select">
-                        <option value="recent">最近抽到</option>
-                        <option value="count">數量多到少</option>
-                        <option value="name">名稱</option>
-                        <option value="debut">第一次推出</option>
-                        <option value="pool">當前卡池</option>
-                    </select>
-                </div>
-                <div class="normal-only">
-                    <label for="name-mode-select" class="form-label">名稱顯示</label>
-                    <select id="name-mode-select" class="form-select">
-                        <option value="base">進化前</option>
-                        <option value="進化">進化</option>
-                        <option value="神化">神化</option>
-                        <option value="獸神化">獸神化</option>
-                        <option value="獸神化・改">獸神化・改</option>
-                        <option value="真獸神化">真獸神化</option>
-                        <option value="final">最終形態</option>
-                    </select>
-                </div>
-                <div class="normal-only">
-                    <label for="pool-filter" class="form-label">卡池</label>
-                    <select id="pool-filter" class="form-select">
-                        <option value="">全部角色</option>
-                        <option value="limited">所有限定角色</option>
-                        <option value="period">期間限定角色</option>
-                        <option value="collab">合作角色</option>
-                        <option value="none">常駐角色</option>
-                    </select>
-                </div>
-                <div class="normal-only">
-                    <span class="form-label d-block">活動類型</span>
-                    <div class="tag-filter-group" id="tag-filter-group">
-                        <input type="checkbox" class="btn-check tag-filter" id="tag-filter-honke" value="honke" autocomplete="off">
-                        <label class="btn btn-sm tag-btn tag-honke" for="tag-filter-honke">本家</label>
-                        <input type="checkbox" class="btn-check tag-filter" id="tag-filter-collab" value="collab" autocomplete="off">
-                        <label class="btn btn-sm tag-btn tag-collab" for="tag-filter-collab">合作</label>
-                        <input type="checkbox" class="btn-check tag-filter" id="tag-filter-free" value="free" autocomplete="off">
-                        <label class="btn btn-sm tag-btn tag-free" for="tag-filter-free">免費</label>
+                <div id="auth-container" class="ms-auth">
+                    <button type="button" id="google-login-btn" class="auth-btn login ms-login-btn" title="Google 登入，讀取雲端抽卡紀錄" aria-label="Google 登入，讀取雲端抽卡紀錄">
+                        <i class="bi bi-google" aria-hidden="true"></i> Google 登入
+                    </button>
+                    <div id="user-info" class="ms-user-chip" hidden>
+                        <img id="user-avatar" alt="" class="ms-avatar" width="32" height="32" hidden>
+                        <span class="data-user-name">
+                            <span id="user-display-name" class="fw-bold"></span>
+                            <span id="admin-badge" class="admin-badge" hidden>管理員</span>
+                        </span>
+                        <button type="button" id="logout-btn" class="ms-btn ms-btn-sm ms-btn-ghost">登出</button>
+                        <button type="button" id="edit-mode-btn" class="btn btn-sm btn-outline-primary" aria-pressed="false" hidden>編輯模式</button>
                     </div>
                 </div>
             </div>
-            <p id="summary" class="summary"></p>
-        </div>
+        </header>
+        <details class="ms-howto" id="howto">
+            <summary>怎麼用</summary>
+            <div class="ms-howto-body">
+                <p>這裡依抽卡紀錄整理抽到的角色，同一角色的不同形態會合併計算。展開角色即可查看各帳號的取得紀錄。未登入時只讀取本機紀錄，Google 登入後讀取雲端抽卡紀錄。</p>
+                <p>搜尋可輸入角色名稱、別名、形態、譯名或圖鑑編號。名稱顯示設定會與其他工具共用。</p>
+                <p>「我的角色」是目前持有的清單。手動新增、尚未加入或移到垃圾桶的角色，都可能讓兩頁的數量不同。</p>
+            </div>
+        </details>
 
-        <!-- 角色列表 -->
-        <div class="section-card mt-4">
-            <p id="edit-intro" class="edit-intro edit-only">編輯模式：列出角色名冊裡的所有角色，有狀況的排在前面。修改存檔後，這個網站立刻生效；抽卡統計的角色按鈕最慢隔天跟上。</p>
-            <datalist id="roster-names"></datalist>
-            <datalist id="fix-names"></datalist>
-            <datalist id="pool-names"></datalist>
-            <div id="catalog-list" class="catalog-list"></div>
-            <p id="empty-message" class="empty-message" hidden></p>
-        </div>
+        <main aria-labelledby="catalog-title">
+            <div class="catalog-heading">
+                <h2 id="catalog-title" class="ms-card-title">
+                    <i class="bi bi-book" aria-hidden="true"></i>
+                    <span class="normal-only">抽到的角色</span><span class="edit-only">編輯角色名冊</span>
+                </h2>
+                <p class="catalog-caption normal-only">依抽卡紀錄彙整，與目前持有數量可能不同。</p>
+                <p id="edit-intro" class="edit-intro edit-only">修改存檔後，資料庫立即套用。抽卡統計的角色按鈕最慢隔天跟上。</p>
+            </div>
+            <div class="section-card ms-card">
+                <div id="source-notice" class="source-notice" role="alert" hidden></div>
+                <div class="filter-grid">
+                    <div class="catalog-search">
+                        <label for="search-input" class="form-label">搜尋角色</label>
+                        <input type="search" id="search-input" class="form-control" placeholder="搜尋名稱、形態或圖鑑編號" autocomplete="off">
+                    </div>
+                    <div class="edit-only">
+                        <label for="issue-filter" class="form-label">狀況</label>
+                        <select id="issue-filter" class="form-select">
+                            <option value="">全部角色（有狀況的排前面）</option>
+                            <option value="issues">只看有狀況的</option>
+                            <option value="conflict">和名冊衝突、還沒套用</option>
+                            <option value="new">爬蟲新增、還沒確認</option>
+                            <option value="missing">抽卡紀錄有、名冊沒有</option>
+                            <option value="outside">名冊以外的角色（屬性表）</option>
+                            <option value="nopool">限定但沒有卡池資料</option>
+                            <option value="noelement">沒有屬性</option>
+                            <option value="similar">和別的角色只差一個字</option>
+                            <option value="nodex">還沒填圖鑑編號</option>
+                        </select>
+                    </div>
+                    <div class="catalog-account normal-only">
+                        <label for="account-filter" class="form-label">帳號</label>
+                        <select id="account-filter" class="form-select">
+                            <option value="">全部帳號</option>
+                        </select>
+                    </div>
+                    <div class="normal-only">
+                        <label for="sort-select" class="form-label">排序</label>
+                        <select id="sort-select" class="form-select">
+                            <option value="recent">最近抽到</option>
+                            <option value="count">數量多到少</option>
+                            <option value="name">名稱</option>
+                            <option value="debut">第一次推出</option>
+                            <option value="pool">當前卡池</option>
+                        </select>
+                    </div>
+                    <button type="button" id="catalog-filter-toggle" class="ms-btn normal-only" aria-expanded="false" aria-controls="catalog-advanced" hidden>篩選</button>
+                    <div id="catalog-advanced" class="normal-only" hidden>
+                        <div class="normal-only">
+                            <label for="name-mode-select" class="form-label">名稱顯示</label>
+                            <select id="name-mode-select" class="form-select">
+                                <option value="base">進化前</option>
+                                <option value="進化">進化</option>
+                                <option value="神化">神化</option>
+                                <option value="獸神化">獸神化</option>
+                                <option value="獸神化・改">獸神化・改</option>
+                                <option value="真獸神化">真獸神化</option>
+                                <option value="final">最終形態</option>
+                            </select>
+                        </div>
+                        <div class="normal-only">
+                            <label for="pool-filter" class="form-label">卡池</label>
+                            <select id="pool-filter" class="form-select">
+                                <option value="">全部角色</option>
+                                <option value="limited">所有限定角色</option>
+                                <option value="period">期間限定角色</option>
+                                <option value="collab">合作角色</option>
+                                <option value="none">常駐角色</option>
+                            </select>
+                        </div>
+                        <div class="normal-only">
+                            <span class="form-label d-block" id="tag-label">活動類型（可多選）</span>
+                            <div class="tag-filter-group" id="tag-filter-group" role="group" aria-labelledby="tag-label">
+                                <input type="checkbox" class="btn-check tag-filter" id="tag-filter-honke" value="honke" autocomplete="off">
+                                <label class="btn btn-sm tag-btn tag-honke" for="tag-filter-honke">本家</label>
+                                <input type="checkbox" class="btn-check tag-filter" id="tag-filter-collab" value="collab" autocomplete="off">
+                                <label class="btn btn-sm tag-btn tag-collab" for="tag-filter-collab">合作</label>
+                                <input type="checkbox" class="btn-check tag-filter" id="tag-filter-free" value="free" autocomplete="off">
+                                <label class="btn btn-sm tag-btn tag-free" for="tag-filter-free">免費</label>
+                            </div>
+                        </div>
+                        <div class="catalog-actions">
+                            <button type="button" id="catalog-filter-reset" class="ms-btn ms-btn-ghost">清除篩選</button>
+                            <button type="button" id="catalog-collapse" class="ms-btn ms-btn-ghost">收合篩選</button>
+                        </div>
+                    </div>
+                </div>
+                <p id="catalog-active-filters" class="normal-only" hidden></p>
+                <p id="summary" class="summary" role="status" aria-live="polite" aria-atomic="true"></p>
+                <datalist id="roster-names"></datalist>
+                <datalist id="fix-names"></datalist>
+                <datalist id="pool-names"></datalist>
+                <div id="catalog-list" class="catalog-list"></div>
+                <p id="empty-message" class="empty-message" hidden></p>
+            </div>
+        </main>
 
-        <footer class="site-footer">
-            <p>本網站為非官方的粉絲製作工具，與遊戲官方無關。活動與卡池資料整理自<a href="https://www.monster-strike.com.tw/news/" target="_blank" rel="noopener">台版官網公告</a>與<a href="https://www.monster-strike.com.tw/tips/20260609_ch.html" target="_blank" rel="noopener">限定角色名單大檢閱</a>。</p>
-            <p>《怪物彈珠》（モンスターストライク）相關名稱、角色與商標之著作權均屬 &copy; mixi 及各權利人所有。</p>
+        <footer class="site-footer ms-footer">
+            <div>
+                <p>本網站為非官方的粉絲製作工具，與遊戲官方無關。活動與卡池資料整理自<a href="https://www.monster-strike.com.tw/news/" target="_blank" rel="noopener">台版官網公告</a>與<a href="https://www.monster-strike.com.tw/tips/20260609_ch.html" target="_blank" rel="noopener">限定角色名單大檢閱</a>。</p>
+                <p>《怪物彈珠》（モンスターストライク）相關名稱、角色與商標之著作權均屬 &copy; mixi 及各權利人所有。</p>
+            </div>
+            <a href="https://github.com/emily4027/monster-strike-gacha-data" target="_blank" rel="noopener" class="github-project-link">
+                <i class="bi bi-github" aria-hidden="true"></i> GitHub
+            </a>
         </footer>
     </div>
-
-    <!-- 浮動列：手機在底部固定一列（不蓋內容），桌機在右下角 -->
-    <nav class="ms-float" aria-label="其他工具與連結">
-        <!-- 懸浮工具箱菜單 (工具連結會改用工具箱 tools.js 的清單；讀不到時使用下面的連結) -->
-        <div class="toolbox-menu-wrapper">
-            <div class="toolbox-items-list">
-                <a href="https://emily4027.github.io/monster-strike-toolbox/" class="toolbox-item toolbox-home">
-                    <i class="bi bi-house-fill"></i> 工具箱首頁
-                </a>
-                <a href="https://emily4027.github.io/monster-strike-toolbox/fruit-assign/" class="toolbox-item">
-                    <i class="bi bi-apple"></i> 果實分配
-                </a>
-                <a href="https://emily4027.github.io/monster-strike-toolbox/gacha/" class="toolbox-item">
-                    <i class="bi bi-bar-chart-line-fill"></i> 抽卡統計
-                </a>
-                <a href="https://emily4027.github.io/monster-strike-gacha-data/" class="toolbox-item active">
-                    <i class="bi bi-archive-fill"></i> 轉蛋資料庫 (現行)
-                </a>
-                <a href="https://emily4027.github.io/monster-strike-toolbox/bond/" class="toolbox-item">
-                    🤝 羈絆場次工具
-                </a>
-            </div>
-            <button type="button" class="toolbox-main-btn" aria-haspopup="true" aria-expanded="false">
-                <i class="bi bi-tools"></i> 工具箱
-            </button>
-        </div>
-
-        <a href="https://github.com/emily4027/monster-strike-gacha-data" target="_blank" rel="noopener" class="github-project-link" title="前往 GitHub 專案頁面">
-            <i class="bi bi-github"></i> GitHub
-        </a>
-    </nav>
-    <script>
-        // 備援：shared.js 沒載入時自己處理工具箱開關（點按鈕開／關、點選單外或按 Esc 關閉）；
-        // shared.js 已處理（外框有 data-toolbox-bound）就跳過
-        window.addEventListener('load', () => {
-            const wrap = document.querySelector('.ms-float .toolbox-menu-wrapper');
-            const btn = wrap && wrap.querySelector('.toolbox-main-btn');
-            if (!btn || wrap.hasAttribute('data-toolbox-bound')) return;
-            wrap.setAttribute('data-toolbox-bound', 'fallback');
-            const setOpen = (open) => { wrap.classList.toggle('is-open', open); btn.setAttribute('aria-expanded', String(open)); };
-            btn.addEventListener('click', () => setOpen(!wrap.classList.contains('is-open')));
-            document.addEventListener('pointerdown', (e) => { if (!wrap.contains(e.target)) setOpen(false); });
-            document.addEventListener('keydown', (e) => { if (e.key === 'Escape') setOpen(false); });
-        });
-    </script>
 
     <script type="module" src="js/firebase.js"></script>
     <script src="pools.js" defer></script>

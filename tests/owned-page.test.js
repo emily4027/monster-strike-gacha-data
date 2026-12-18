@@ -216,13 +216,21 @@ async function openPage({
     const downloads = [];
     const events = [];
     const nodes = new Map();
-    const windowListeners = new Map();
+    class EventTarget {
+        listeners = {};
+        addEventListener(name, fn) { (this.listeners[name] ||= []).push(fn); }
+        dispatch(name) {
+            return Promise.all((this.listeners[name] || []).map(fn => fn({ preventDefault() {} })));
+        }
+    }
+    const windowEvents = new EventTarget();
+    const documentEvents = new EventTarget();
     const timers = new Map();
     let timerId = 0;
     class LocalRosterFormatError extends Error {}
-    class Element {
+    class Element extends EventTarget {
         constructor(hidden = false) {
-            this.listeners = new Map();
+            super();
             this.value = '';
             this.hidden = hidden;
             this.children = [];
@@ -231,25 +239,23 @@ async function openPage({
             this.classList = { toggle() {} };
         }
         setAttribute(name, value) { this.attributes[name] = value; }
-        addEventListener(name, listener) { this.listeners.set(name, listener); }
         replaceChildren(...nodes) { this.children = nodes; this.value = nodes[0]?.value ?? ''; }
         append(...nodes) { this.children.push(...nodes); }
         remove() {}
         showModal() { this.open = true; }
-        close() { this.open = false; }
+        close() { this.open = false; this.dispatch('close'); }
         setCustomValidity() {}
-        focus() { this.focused = true; }
+        get firstElementChild() { return this.children[0]; }
+        focus() { context.document.activeElement = this; this.focused = true; }
         click() {
             downloads.push(this.download);
             events.push('下載');
         }
-        dispatch(name) { return this.listeners.get(name)({ preventDefault() {} }); }
     }
     for (const [, id, attributes] of pageHtml.matchAll(/ id="([^"]+)"([^>]*)>/g)) {
         nodes.set(id, new Element(/\bhidden\b/.test(attributes)));
     }
     let onAuth;
-    let start;
     const auth = { currentUser: null };
     const raw = '{ 損毀的原字串';
     let stored = raw;
@@ -292,10 +298,10 @@ async function openPage({
         navigator: {},
         firebaseFns: {},
         firebaseAuth: auth,
-        addEventListener(name, callback) { windowListeners.set(name, callback); },
+        addEventListener: windowEvents.addEventListener.bind(windowEvents),
         document: {
             getElementById: (id) => nodes.get(id),
-            addEventListener(name, callback) { start = callback; },
+            addEventListener: documentEvents.addEventListener.bind(documentEvents),
             createElement: () => new Element(),
             body: new Element()
         },
@@ -319,11 +325,11 @@ async function openPage({
     vm.createContext(context);
     vm.runInContext(viewScript, context);
     vm.runInContext(pageScript, context);
-    start();
+    documentEvents.dispatch('DOMContentLoaded');
     await flush();
     return {
         downloads, events, nodes, raw, timers,
-        focus: () => windowListeners.get('focus')(),
+        focus: () => windowEvents.dispatch('focus'),
         auth(user) {
             auth.currentUser = user;
             return onAuth(user);
@@ -767,4 +773,116 @@ test('詳情可儲存註記、移到角色垃圾桶並還原，每次成功回�
     assert.equal(node('active-units').children.length, 1);
     assert.equal(node('unit-bin-label').textContent, '角色垃圾桶（0）');
     assert.equal(node('owned-success').textContent, '已還原 來源');
+});
+
+test('匿名帳號八隻中僅一隻未對應，最近加入同時保留原順序及註記', async () => {
+    const names = ['基度山', '盧涅桑絲', '三途', '亞森', '莉莉涅薇α', '諾斯特拉達姆士', '路西法', '加百列'];
+    const data = ownedData(unit);
+    data.units.a_1 = names.map((name, i) => ({
+        ...unit, name, id: 'u_' + i, cid: i === 5 ? null : 'c010' + i,
+        tags: i < 3 ? [['戰型', '同族', '雙削'][i]] : []
+    }));
+    const { nodes } = await openPage({ read: () => data });
+    const node = id => nodes.get(id);
+    const tiles = () => node('active-units').children.map(row => row.firstElementChild);
+    assert.match(node('unit-unlinked').textContent, /1 隻角色尚未對應資料庫/);
+    assert.equal(node('unit-count').textContent, '顯示 8／總 8 隻');
+    node('unit-sort').value = 'name';
+    node('unit-sort').dispatch('change');
+    node('unit-sort').value = 'recent';
+    node('unit-sort').dispatch('change');
+    assert.deepEqual(tiles().map(tile => tile.children[0].textContent), names);
+    assert.deepEqual(tiles().slice(0, 3).map(tile => tile.children[1].textContent), ['戰型', '同族', '雙削']);
+    assert.deepEqual(tiles()[5].children.map(c => c.textContent), ['諾斯特拉達姆士', '⚠ 未對應']);
+    assert.match(tiles()[5].attributes['aria-label'], /未對應角色資料庫，查看角色詳情/);
+});
+
+test('未對應保留註記與同名序號，不重複警告，垃圾桶不計數', async () => {
+    const data = ownedData(unit);
+    data.units.a_1.push({ ...unit, id: 'u_2', name: '重名' }, { ...unit, id: 'u_3', name: '重名' },
+        { ...unit, id: 'u_4', state: 'trashed' });
+    const { nodes } = await openPage({ read: () => data });
+    assert.match(nodes.get('unit-unlinked').textContent, /3 隻角色尚未對應資料庫/);
+    const tiles = nodes.get('active-units').children.map(row => row.firstElementChild);
+    assert.deepEqual(tiles.map(tile => tile.children[1].textContent), ['註記', '第 1 隻', '第 2 隻']);
+    for (const tile of tiles) {
+        assert.equal(tile.children[2].className, 'owned-tile-warning');
+        assert.equal(tile.children[2].textContent, '⚠ 未對應');
+    }
+});
+
+test('名冊尚未載入時有編號的不列為未對應，切換帳號後更新數量', async () => {
+    const data = ownedData(sourced);
+    data.accounts.push({ id: 'a_2', state: 'owned' });
+    data.units.a_2 = [unit];
+    const { nodes } = await openPage({ read: () => data, loadRoster: () => new Promise(() => {}) });
+    assert.equal(nodes.get('unit-unlinked').hidden, true);
+    const account = nodes.get('account-select');
+    account.value = 'a_2';
+    account.dispatch('change');
+    assert.equal(nodes.get('unit-unlinked').hidden, false);
+    assert.match(nodes.get('unit-unlinked').textContent, /1 隻角色尚未對應資料庫/);
+});
+
+test('警告清除搜尋與火屬性，再按顯示全部，保留排序且不寫入', async () => {
+    const data = ownedData(unit);
+    data.units.a_1.push({ ...sourced, id: 'u_2', createdAt: 2 });
+    let writes = 0;
+    const { nodes } = await openPage({ read: () => data, save() { writes++; }, update() { writes++; } });
+    const node = id => nodes.get(id);
+    const click = id => node(id).dispatch('click');
+    node('unit-search').value = '來源';
+    node('unit-search').dispatch('input');
+    node('unit-sort').value = 'element';
+    click('unit-filter');
+    node('filter-火').checked = true;
+    node('filter-status').value = 'tagged';
+    node('filter-form').dispatch('submit');
+    assert.equal(node('unit-filter-text').textContent, '火・有註記');
+    assert.equal(node('unit-count').textContent, '顯示 0／總 2 隻');
+    click('unit-filter');
+    click('filter-reset');
+    click('filter-cancel');
+    assert.equal(node('unit-filter').focused, true);
+    assert.equal(node('unit-filter-text').textContent, '火・有註記');
+    click('unit-unlinked');
+    assert.equal(node('unit-search').value, '');
+    assert.equal(node('unit-active-filters').hidden, true);
+    assert.equal(node('unit-unlinked').attributes['aria-pressed'], 'true');
+    assert.equal(node('unit-count').textContent, '顯示 1／總 2 隻');
+    assert.equal(node('active-units').firstElementChild.firstElementChild.dataset.ownedUnit, unit.id);
+    click('unit-unlinked');
+    assert.equal(node('unit-count').textContent, '顯示 2／總 2 隻');
+    assert.equal(node('unit-filter').textContent, '篩選');
+    assert.equal(node('unit-sort').value, 'element');
+    assert.equal(writes, 0);
+});
+
+test('最後一隻完成對應仍有返回全部入口與可用焦點', async () => {
+    const data = ownedData(unit);
+    const page = await openPage({ read: () => data, update: edit => edit(data) });
+    const node = id => page.nodes.get(id);
+    node('unit-unlinked').dispatch('click');
+    openDetail(page);
+    node('unit-link-hints').firstElementChild.children[1].dispatch('click');
+    await flush();
+    assert.equal(node('units-empty').textContent, '目前沒有未對應角色。');
+    assert.equal(node('units-empty').hidden, false);
+    assert.equal(node('unit-show-all').hidden, false);
+    assert.equal(node('unit-search').focused, true);
+    node('unit-show-all').dispatch('click');
+    assert.equal(node('unit-unlinked').hidden, true);
+    assert.equal(node('unit-count').textContent, '顯示 1／總 1 隻');
+});
+
+test('依最近加入重排後焦點跟著原個體', async () => {
+    const data = ownedData(unit);
+    data.units.a_1.push({ ...sourced, id: 'u_2', createdAt: 2 });
+    const { nodes } = await openPage({ read: () => data });
+    const grid = nodes.get('active-units');
+    grid.children[1].firstElementChild.focus();
+    nodes.get('unit-sort').value = 'recent';
+    nodes.get('unit-sort').dispatch('change');
+    assert.equal(grid.firstElementChild.firstElementChild.dataset.ownedUnit, 'u_2');
+    assert.equal(grid.children[1].firstElementChild.focused, true);
 });

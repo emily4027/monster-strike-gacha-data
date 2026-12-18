@@ -23,8 +23,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const ACCOUNT_FILTER_KEY = 'calendar_account_filter_v1';
     const SHOW_ALL_KEY = 'calendar_show_all_events_v1';
     const TOAST_DURATION_MS = 3000;
-    const TOAST_COLORS = { error: '#dc3545', info: '#0d6efd', success: '#28a745' };
-    const EVENTS_SOURCE_LABELS = { cloud: '雲端活動清單', fallback: '備援活動清單 (events.json)' };
+    const EVENTS_SOURCE_LABELS = { cloud: '雲端', fallback: '備援資料' };
 
     const $ = (id) => document.getElementById(id);
     const monthTitle = $('month-title');
@@ -42,9 +41,13 @@ document.addEventListener('DOMContentLoaded', () => {
     const monthOf = (date) => ({ year: Number(date.slice(0, 4)), month: Number(date.slice(5, 7)) });
     let current = monthOf(today);
     let events = [];
-    let shown = [];             // 畫面上顯示的活動 (沒勾「顯示全部活動」時只有參與過的)
+    let shown = [];             // 畫面上顯示的活動 (依既有篩選規則)
     let rawEvents = [];         // 雲端的原始清單 (管理員編輯時先在本機檢查用)
-    let eventsSource = '';
+    let eventsSource = null;
+    let recordsState = 'loading';
+    let poolsLoaded = false;
+    let opener = null;
+    let firebaseUnavailable = false;
     let records = [];
     let recordsSource = '';     // '' = 沒有紀錄可顯示、'local'、'cloud'
     let currentUser = null;
@@ -61,8 +64,9 @@ document.addEventListener('DOMContentLoaded', () => {
     let editing = false;        // 活動詳細正在編輯模式 (管理員)
 
     function showToast(message, type = 'success') {
+        toast.setAttribute('role', type === 'error' ? 'alert' : 'status');
+        toast.dataset.type = type;
         toast.textContent = message;
-        toast.style.backgroundColor = TOAST_COLORS[type] || TOAST_COLORS.success;
         toast.classList.add('show');
         clearTimeout(toastTimer);
         toastTimer = setTimeout(() => toast.classList.remove('show'), TOAST_DURATION_MS);
@@ -81,18 +85,32 @@ document.addEventListener('DOMContentLoaded', () => {
 
     async function refreshRecords() {
         if (currentUser) {
+            const user = currentUser;
+            recordsState = 'loading';
+            recordsSource = '';
+            S.setStatus('saving', '正在讀取雲端紀錄…');
+            render();
             try {
-                records = await S.readCloudRecords(currentUser.uid);
+                const result = await S.readCloudRecords(user.uid);
+                if (user !== currentUser) return;
+                records = result;
                 recordsSource = 'cloud';
+                recordsState = 'ready';
+                S.setStatus('online', '雲端紀錄已載入');
             } catch (error) {
+                if (user !== currentUser) return;
                 console.error('[RECORDS] 讀不到雲端抽卡紀錄', error);
                 showToast('讀不到雲端抽卡紀錄，只顯示活動', 'error');
                 records = [];
                 recordsSource = '';
+                recordsState = 'error';
+                S.setStatus('error', '雲端紀錄讀取失敗');
             }
         } else {
             records = S.readLocalRecords();
             recordsSource = records.length ? 'local' : '';
+            recordsState = 'ready';
+            if (!firebaseUnavailable) S.setStatus('local', '未登入・使用本機紀錄');
         }
         updateAccountFilter();
         render();
@@ -119,20 +137,35 @@ document.addEventListener('DOMContentLoaded', () => {
     function updateSummary() {
         summary = hasRecords() ? C.summarizePulls(records, events, accountFilter.value) : new Map();
         const accountText = accountFilter.value === 'all' ? '全部帳號' : accountFilter.value;
-        if (recordsSource === 'cloud') recordsSourceLabel.textContent = `抽數：雲端紀錄（${accountText}）`;
-        else if (recordsSource === 'local') recordsSourceLabel.textContent = `抽數：這台電腦上的紀錄（${accountText}）`;
-        else recordsSourceLabel.textContent = '';
+        const eventText = eventsSource === null ? '讀取中…'
+            : eventsSource ? `${eventsSource}・${events.length} 場` : '讀取失敗';
+        $('events-source').textContent = '活動清單　' + eventText;
+        const source = recordsSource === 'cloud' ? '雲端' : '本機';
+        const recordText = recordsState === 'loading' ? '讀取中…'
+            : recordsState === 'error' ? '讀取失敗・僅顯示活動'
+            : `${source}・${hasRecords() ? accountText : '尚無紀錄'}`;
+        recordsSourceLabel.textContent = '抽卡紀錄　' + recordText;
         // 沒有抽卡紀錄時分不出有沒有參與，一律顯示全部
         const canFilter = hasRecords();
         showAllToggle.disabled = !canFilter;
         showAllToggle.checked = !canFilter || S.storage.get(SHOW_ALL_KEY) === '1';
-        showAllHint.hidden = canFilter;
+        showAllHint.textContent = recordsState === 'loading' ? '正在讀取抽卡紀錄…'
+            : recordsState === 'error' ? '暫時無法顯示抽數，目前顯示全部活動。'
+            : canFilter ? '未勾選時仍顯示有抽數、免費、進行中及尚未開始的活動。'
+            : '尚無抽卡紀錄，目前顯示全部活動。';
         shown = showAllToggle.checked ? events : C.joinedEvents(events, summary, today);
     }
 
     function barLabel(e) {
         const total = totalOf(e);
-        return C.displayName(e.event) + (total > 0 ? `・${total}抽` : '');
+        return C.displayName(e.event) + (total > 0 ? `・${total} 抽` : '');
+    }
+
+    function eventLabel(e) {
+        const period = e.endDate ? `${e.date} 至 ${e.endDate}` : e.date;
+        return `${C.displayName(e.event)}，${period}，${C.TAG_LABELS[e.tag] || '未分類'}`
+            + (recordsState === 'ready' ? `，${totalOf(e)} 抽` : '')
+            + (isOngoing(e) ? '，進行中' : '');
     }
 
     function renderGrid() {
@@ -142,7 +175,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const bars = C.layoutWeek(shown, days[0].date);
             const lanes = bars.reduce((max, b) => Math.max(max, b.lane + 1), 0);
             const week = el('div', 'calendar-week');
-            week.style.gridTemplateRows = `auto repeat(${lanes}, var(--bar-height)) 1fr`;
+            week.style.gridTemplateRows = lanes ? `auto repeat(${lanes}, var(--bar-height)) 1fr` : 'auto 1fr';
 
             days.forEach((d, col) => {
                 const cell = el('div', 'day-cell');
@@ -151,22 +184,34 @@ document.addEventListener('DOMContentLoaded', () => {
                 cell.style.gridColumn = String(col + 1);
                 week.appendChild(cell);
 
-                const number = el('div', 'day-number', String(d.day));
-                if (d.date === today) number.classList.add('today');
+                const number = el('time', 'day-number', String(d.day));
+                number.dateTime = d.date;
+                number.setAttribute('aria-label', d.date);
+                if (d.date === today) {
+                    number.classList.add('today');
+                    number.setAttribute('aria-current', 'date');
+                }
                 number.style.gridColumn = String(col + 1);
                 week.appendChild(number);
             });
 
             bars.forEach((b) => {
-                const bar = el('button', `event-bar ${tagClass(b.event)}`, barLabel(b.event));
+                const bar = el('button', `event-bar ${tagClass(b.event)}`);
+                const label = barLabel(b.event);
+                const name = C.displayName(b.event.event);
+                bar.appendChild(el('span', 'bar-name', name));
+                if (label !== name) bar.appendChild(el('strong', 'bar-count', label.slice(name.length)));
+                bar.setAttribute('aria-label', eventLabel(b.event));
                 bar.type = 'button';
+                bar.dataset.event = b.event.event;
+                bar.dataset.week = days[0].date;
                 bar.title = `${b.event.event}（${C.formatPeriod(b.event)}）`;
                 if (b.continuesBefore) bar.classList.add('continues-before');
                 if (b.continuesAfter) bar.classList.add('continues-after');
                 if (!b.event.endDate) bar.classList.add('single-day');
                 bar.style.gridColumn = `${b.startCol + 1} / span ${b.span}`;
                 bar.style.gridRow = String(b.lane + 2);
-                bar.addEventListener('click', () => openEvent(b.event));
+                bar.addEventListener('click', () => openEvent(b.event, bar));
                 week.appendChild(bar);
             });
             fragment.appendChild(week);
@@ -179,10 +224,14 @@ document.addEventListener('DOMContentLoaded', () => {
         const first = `${C.monthKey(current)}-01`;
         const last = weeks[weeks.length - 1].filter((d) => d.inMonth).pop().date;
         const list = C.eventsInRange(shown, first, last);
+        const empty = $('calendar-empty');
+        empty.hidden = list.length > 0;
         if (list.length === 0) {
             const hidden = C.eventsInRange(events, first, last).length;
-            const text = !eventsSource ? '讀不到活動清單'
-                : hidden ? `這個月沒有參與過的活動（勾選「顯示全部活動」可以看到 ${hidden} 場）` : '這個月沒有活動';
+            const text = eventsSource === null ? '正在讀取活動清單…'
+                : !eventsSource ? '無法讀取活動清單，請稍後重新整理。'
+                : hidden ? `目前條件下沒有活動。勾選「顯示全部活動」可查看本月 ${hidden} 場活動。` : '這個月沒有活動。';
+            empty.textContent = text;
             monthList.replaceChildren(el('li', 'month-list-empty', text));
             return;
         }
@@ -190,6 +239,8 @@ document.addEventListener('DOMContentLoaded', () => {
             const li = el('li');
             const button = el('button', `month-list-item ${tagClass(e)}`);
             button.type = 'button';
+            button.dataset.event = e.event;
+            button.setAttribute('aria-label', eventLabel(e));
             const main = el('span', 'month-list-main');
             main.appendChild(el('span', 'month-list-name', C.displayName(e.event)));
             const meta = el('span', 'month-list-meta', C.formatPeriod(e) + (e.tag ? `・${C.TAG_LABELS[e.tag]}` : ''));
@@ -197,16 +248,22 @@ document.addEventListener('DOMContentLoaded', () => {
             main.appendChild(meta);
             button.appendChild(main);
             const total = totalOf(e);
-            if (total > 0) button.appendChild(el('span', 'month-list-pulls', `${total}抽`));
-            button.addEventListener('click', () => openEvent(e));
+            if (total > 0) button.appendChild(el('span', 'month-list-pulls', `${total} 抽`));
+            button.addEventListener('click', () => openEvent(e, button));
             li.appendChild(button);
             return li;
         });
         monthList.replaceChildren(...items);
     }
 
+    const narrow = window.matchMedia('(max-width: 359.98px)');
+    function renderTitle() {
+        monthTitle.textContent = narrow.matches ? `${current.year}年${current.month}月 ▾` : `${current.year} 年 ${current.month} 月 ▾`;
+    }
+    narrow.addEventListener('change', renderTitle);
+
     function render() {
-        monthTitle.textContent = `${current.year} 年 ${current.month} 月 ▾`;
+        renderTitle();
         updateSummary();
         renderGrid();
         renderList();
@@ -217,7 +274,8 @@ document.addEventListener('DOMContentLoaded', () => {
     //   有活動的月份下面有小圓點
     const monthPicker = $('month-picker');
     let pickerYear = current.year;
-    function closeMonthPicker() {
+    function closeMonthPicker(restore = true) {
+        if (restore) monthTitle.focus();
         monthPicker.hidden = true;
         monthTitle.setAttribute('aria-expanded', 'false');
     }
@@ -227,7 +285,11 @@ document.addEventListener('DOMContentLoaded', () => {
             const b = el('button', 'btn btn-sm btn-outline-secondary', text);
             b.type = 'button';
             b.setAttribute('aria-label', label);
-            b.addEventListener('click', () => { pickerYear += delta; renderMonthPicker(); });
+            b.addEventListener('click', () => {
+                pickerYear += delta;
+                renderMonthPicker();
+                monthPicker.querySelector(`[aria-label="${label}"]`).focus();
+            });
             return b;
         };
         head.append(yearButton('‹', -1, '上一年'), el('span', 'month-picker-year', `${pickerYear} 年`), yearButton('›', 1, '下一年'));
@@ -259,6 +321,7 @@ document.addEventListener('DOMContentLoaded', () => {
         renderMonthPicker();
         monthPicker.hidden = false;
         monthTitle.setAttribute('aria-expanded', 'true');
+        monthPicker.querySelector('.selected').focus();
     }
 
     function goToMonth(month) {
@@ -275,12 +338,11 @@ document.addEventListener('DOMContentLoaded', () => {
     // 這期卡池：pools.json 裡符合活動名稱與年月的卡池；抽到的角色加上 ✓ 和數量
     function renderPoolSection(e, entry) {
         const section = el('div', 'event-pools');
-        section.appendChild(el('h6', 'fw-bold mt-3', '這期卡池'));
+        section.appendChild(el('h3', 'fs-6 fw-bold mt-3', '這期卡池'));
         const found = poolsForEvent(pools, e.event);
         if (found.length === 0) {
-            section.appendChild(el('p', 'text-muted small mb-0', pools.length
-                ? '沒有這期的卡池資料（常駐或免費轉蛋、官網沒有這期的公告，或還沒整理）。'
-                : '卡池資料讀取中...'));
+            section.appendChild(el('p', 'text-muted small mb-0', poolsLoaded
+                ? '目前沒有這期的卡池資料。' : '正在讀取卡池…'));
             return section;
         }
         const notes = entry ? entry.accounts.flatMap((a) => a.notes) : [];
@@ -313,15 +375,15 @@ document.addEventListener('DOMContentLoaded', () => {
 
     function renderPullsSection(entry) {
         const section = el('div', 'event-pulls');
-        section.appendChild(el('h6', 'fw-bold mt-3', '我的抽卡紀錄'));
+        section.appendChild(el('h3', 'fs-6 fw-bold mt-3', '我的抽卡紀錄'));
         if (!hasRecords()) {
-            section.appendChild(el('p', 'text-muted small mb-0', currentUser
-                ? '雲端沒有抽卡紀錄。'
-                : '登入 Google 帳號，或在這台電腦上使用抽卡統計，就會顯示抽數。'));
+            section.appendChild(el('p', 'text-muted small mb-0', recordsState !== 'ready' ? showAllHint.textContent
+                : currentUser ? '雲端沒有抽卡紀錄。'
+                : '登入 Google 或在這台裝置使用抽卡統計，即可查看抽數。'));
             return section;
         }
         if (!entry || entry.accounts.length === 0) {
-            section.appendChild(el('p', 'text-muted small mb-0', '這個活動沒有紀錄。'));
+            section.appendChild(el('p', 'text-muted small mb-0', '這個活動沒有抽卡紀錄。'));
             return section;
         }
         const table = el('table', 'table table-sm align-middle mb-0 pulls-table');
@@ -333,15 +395,15 @@ document.addEventListener('DOMContentLoaded', () => {
         const tbody = el('tbody');
         entry.accounts.forEach((a) => {
             const row = el('tr');
-            row.appendChild(el('td', 'text-nowrap', a.account));
-            row.appendChild(el('td', 'text-nowrap', `${a.pulls}抽`));
-            row.appendChild(el('td', 'notes-cell', a.notes.length ? a.notes.join('、') : '—'));
+            row.appendChild(el('td', 'pull-account', a.account));
+            row.appendChild(el('td', 'text-nowrap', `${a.pulls} 抽`));
+            row.appendChild(el('td', 'notes-cell', a.notes.length ? a.notes.join('、') : '未取得角色'));
             tbody.appendChild(row);
         });
         if (entry.accounts.length > 1) {
             const totalRow = el('tr', 'total-row');
             totalRow.appendChild(el('td', '', '合計'));
-            totalRow.appendChild(el('td', 'text-nowrap', `${entry.total}抽`));
+            totalRow.appendChild(el('td', 'text-nowrap', `${entry.total} 抽`));
             totalRow.appendChild(el('td'));
             tbody.appendChild(totalRow);
         }
@@ -358,7 +420,6 @@ document.addEventListener('DOMContentLoaded', () => {
             if (value instanceof Node) dd.appendChild(value); else dd.textContent = value;
             info.appendChild(dd);
         };
-        addRow('活動名稱', e.event);
         addRow('期間', C.formatPeriod(e) + (e.endDate ? '' : '（只有開始日）'));
         addRow('類型', el('span', `tag-chip ${tagClass(e)}`, e.tag ? C.TAG_LABELS[e.tag] : '未分類'));
         if (e.source) {
@@ -417,12 +478,13 @@ document.addEventListener('DOMContentLoaded', () => {
         source.placeholder = 'https://www.monster-strike.com.tw/news/...';
 
         const error = el('p', 'edit-error');
+        error.setAttribute('role', 'alert');
         error.hidden = true;
         form.appendChild(error);
         const actions = el('div', 'edit-actions');
         const save = el('button', 'btn btn-sm btn-accent', '存檔');
         save.type = 'submit';
-        const cancel = el('button', 'btn btn-sm btn-outline-secondary', '取消');
+        const cancel = el('button', 'ms-btn ms-btn-ghost', '取消');
         cancel.type = 'button';
         actions.append(save, cancel);
         form.appendChild(actions);
@@ -455,6 +517,10 @@ document.addEventListener('DOMContentLoaded', () => {
                     : `存檔失敗：${(err && err.message) || err}`;
                 error.hidden = false;
                 save.disabled = false;
+                const message = error.textContent;
+                const invalid = message.includes('結束日') ? endDate : message.includes('開始日') ? date
+                    : message.includes('公告網址') ? source : message.includes('標籤') ? tag : name;
+                invalid.focus();
             }
         });
         modalTitle.textContent = `編輯：${C.displayName(e.event)}`;
@@ -462,14 +528,29 @@ document.addEventListener('DOMContentLoaded', () => {
         name.focus();
     }
 
-    function openEvent(e) {
+    function returnFocusTarget() {
+        if (!opener) return monthTitle;
+        // 開窗期間可能重畫或切換版面，跨週活動優先回到原本那一週。
+        const selector = window.matchMedia('(max-width: 767.98px)').matches ? '.month-list-item' : '.event-bar';
+        const buttons = Array.from(document.querySelectorAll(selector))
+            .filter(button => button.dataset.event === opener.dataset.event);
+        return buttons.find(button => button.dataset.week === opener.dataset.week) || buttons[0] || monthTitle;
+    }
+
+    function openEvent(e, trigger = null) {
+        opener = trigger;
         openedEvent = e;
         modalTitle.textContent = C.displayName(e.event);
         renderEventBody(e);
         if (!modal) {
             const node = $('eventModal');
             modal = new window.bootstrap.Modal(node);
-            node.addEventListener('hidden.bs.modal', () => { openedEvent = null; editing = false; });
+            node.addEventListener('hidden.bs.modal', () => {
+                openedEvent = null;
+                editing = false;
+                returnFocusTarget().focus();
+                opener = null;
+            });
         }
         modal.show();
     }
@@ -505,7 +586,7 @@ document.addEventListener('DOMContentLoaded', () => {
         // 被按的按鈕那時已經不在畫面上，用 closest 會誤判成點到外面
         const pickerWrap = monthTitle.parentElement;
         document.addEventListener('click', (event) => {
-            if (!monthPicker.hidden && !event.composedPath().includes(pickerWrap)) closeMonthPicker();
+            if (!monthPicker.hidden && !event.composedPath().includes(pickerWrap)) closeMonthPicker(false);
         });
         document.addEventListener('keydown', (event) => {
             if (event.key === 'Escape' && !monthPicker.hidden) closeMonthPicker();
@@ -520,7 +601,7 @@ document.addEventListener('DOMContentLoaded', () => {
         });
         // 左右方向鍵切換月份 (詳細視窗開著時不切換)
         document.addEventListener('keydown', (event) => {
-            if (document.querySelector('.modal.show')) return;
+            if (!monthPicker.hidden || document.querySelector('.modal.show')) return;
             // 勾選框不用方向鍵，剛勾完「顯示全部活動」也要能切換月份
             const active = document.activeElement;
             if (['INPUT', 'SELECT', 'TEXTAREA'].includes(active.tagName) && active.type !== 'checkbox') return;
@@ -539,6 +620,7 @@ document.addEventListener('DOMContentLoaded', () => {
         render();
         S.loadPools().then((list) => {
             pools = list;
+            poolsLoaded = true;
             if (openedEvent) renderEventBody(openedEvent);
         });
         S.loadElementClasses().then((fn) => {
@@ -556,10 +638,9 @@ document.addEventListener('DOMContentLoaded', () => {
             if (openedEvent) renderEventBody(openedEvent);
         });
         await loadEvents();
-        if (eventsSource) S.setStatus('online', `${eventsSource}・共 ${events.length} 場活動`);
-        else S.setStatus('offline', '讀不到活動清單，請稍後再試');
         records = S.readLocalRecords();
         recordsSource = records.length ? 'local' : '';
+        recordsState = 'ready';
         updateAccountFilter();
         render();
         openFromQuery();
@@ -575,7 +656,10 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (openedEvent) renderEventBody(openedEvent);
             });
         });
-        if (!ok) S.setStatus('offline', eventsSource ? `${eventsSource}（Firebase 沒有載入，無法登入）` : 'Firebase 沒有載入');
+        if (!ok) {
+            firebaseUnavailable = true;
+            S.setStatus('error', '登入暫時無法使用');
+        }
     }
 
     init();

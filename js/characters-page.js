@@ -32,6 +32,7 @@ document.addEventListener('DOMContentLoaded', () => {
     // 1. 設定與常數
     // =====================================================
     const SEARCH_DEBOUNCE_MS = 200;
+    const currentYear = new Date().getFullYear();
     const TAG_LABELS = { honke: '本家', collab: '合作', free: '免費' };
     const NAME_MODE_KEY = window.CharacterPools.NAME_MODE_KEY;   // 一般模式的名稱顯示 (各工具共用)：base 進化前 / 階段 (「獸神化」等) / final 最終形態
 
@@ -154,20 +155,20 @@ document.addEventListener('DOMContentLoaded', () => {
             render();
         });
         if (!user) {
-            S.setStatus('offline', '未登入 (讀取這台電腦的紀錄)');
+            S.setStatus('local', '未登入・使用本機紀錄');
             setRecords(S.readLocalRecords(), 'local');
             return;
         }
-        S.setStatus('saving', '正在讀取雲端紀錄...');
+        S.setStatus('saving', '正在讀取雲端紀錄…');
         try {
             const list = await S.readCloudRecords(user.uid);
             if (token !== loadToken) return;
-            S.setStatus('online', '雲端紀錄');
+            S.setStatus('online', '雲端紀錄已載入');
             setRecords(list, 'cloud');
         } catch (e) {
             if (token !== loadToken) return;
             console.error('[CLOUD] 讀取抽卡紀錄失敗', e);
-            S.setStatus('offline', '雲端讀取失敗 (改讀這台電腦的紀錄)');
+            S.setStatus('error', '雲端讀取失敗・改讀本機');
             setRecords(S.readLocalRecords(), 'cloud-error');
         }
     }
@@ -175,7 +176,7 @@ document.addEventListener('DOMContentLoaded', () => {
     async function initAuth() {
         const ok = await S.initAuth(onUserChanged);
         if (!ok) {
-            S.setStatus('offline', '無法連線雲端 (讀取這台電腦的紀錄)');
+            S.setStatus('error', '登入暫時無法使用');
             setRecords(S.readLocalRecords(), 'local');
         }
     }
@@ -185,11 +186,8 @@ document.addEventListener('DOMContentLoaded', () => {
     // 5. 渲染
     // =====================================================
     function renderNotice() {
-        const messages = {
-            local: '目前讀取的是這台電腦上的抽卡紀錄。登入 Google 帳號後，可以讀取雲端上所有帳號的紀錄。',
-            'cloud-error': '雲端紀錄讀取失敗，暫時顯示這台電腦上的抽卡紀錄。請重新整理頁面再試一次。'
-        };
-        const text = messages[source];
+        const text = source === 'cloud-error'
+            ? '雲端抽卡紀錄讀取失敗，目前顯示這台裝置的紀錄。請重新整理後再試。' : '';
         els.notice.hidden = !text;
         els.notice.textContent = text || '';
         els.notice.classList.toggle('is-error', source === 'cloud-error');
@@ -198,7 +196,7 @@ document.addEventListener('DOMContentLoaded', () => {
     function renderAccountOptions() {
         const current = els.account.value;
         const accounts = listAccounts(records);
-        els.account.replaceChildren(el('option', '', '全部帳號合計'));
+        els.account.replaceChildren(el('option', '', '全部帳號'));
         els.account.firstChild.value = '';
         accounts.forEach((a) => {
             const opt = el('option', '', a);
@@ -230,7 +228,36 @@ document.addEventListener('DOMContentLoaded', () => {
 
     const selectedTags = () => els.tagFilters.filter((c) => c.checked).map((c) => c.value);
 
+    const mobile = window.matchMedia('(max-width: 767.98px)');
+    const filterToggle = $('catalog-filter-toggle');
+    const advanced = $('catalog-advanced');
+    let expanded = false;
+
+    function renderFilters() {
+        const open = !mobile.matches || expanded;
+        filterToggle.hidden = !mobile.matches;
+        filterToggle.setAttribute('aria-expanded', String(open));
+        advanced.hidden = !open;
+        const tags = selectedTags().map(tag => TAG_LABELS[tag]).join('、');
+        const pool = els.pool.value ? els.pool.selectedOptions[0].textContent : '';
+        const conditions = [pool, tags].filter(Boolean).join('・');
+        const active = $('catalog-active-filters');
+        const mode = nameMode === 'base' ? '' : '名稱顯示　' + els.nameMode.selectedOptions[0].textContent;
+        active.textContent = [conditions, mode].filter(Boolean).join('\n');
+        active.hidden = open || !active.textContent;
+        filterToggle.classList.toggle('is-active', !!conditions);
+        filterToggle.textContent = conditions ? '篩選●' : '篩選';
+        filterToggle.setAttribute('aria-label', conditions ? '篩選（啟用中）' : '篩選');
+    }
+
+    function resetFilters() {
+        els.pool.value = '';
+        els.tagFilters.forEach(input => { input.checked = false; });
+        render();
+    }
+
     function render() {
+        renderFilters();
         if (editMode) { renderRoster(); return; }
         const account = els.account.value;
         const rosterIndex = currentRosterIndex();
@@ -259,8 +286,8 @@ document.addEventListener('DOMContentLoaded', () => {
         const groups = mode === 'pool' ? groupByPool(filtered, pools) : null;
 
         const totalCount = all.reduce((s, e) => s + e.total, 0);
-        els.summary.textContent = `${account || '全部帳號'}：${all.length} 種角色，共 ${totalCount} 隻`
-            + (filtered.length !== all.length ? `（符合條件 ${filtered.length} 種）` : '');
+        els.summary.textContent = (account ? account + '　' : '') + `${all.length} 種角色・共 ${totalCount} 隻`
+            + (pool || els.search.value.trim() ? `　符合 ${filtered.length} 種` : '');
 
         const rows = groups ? groups.flatMap(({ name, entries }) => [
             el('h3', 'catalog-pool-heading', `${name}（${entries.length} 種）`),
@@ -268,15 +295,31 @@ document.addEventListener('DOMContentLoaded', () => {
         ]) : sortCatalog(filtered, mode).map(renderEntry);
         els.list.replaceChildren(...rows);
 
-        let emptyText = '';
-        if (filtered.length === 0) {
-            if (source === 'pending' && records.length === 0) emptyText = '讀取中...';
-            else if (records.length === 0) emptyText = source === 'cloud' ? '雲端上還沒有抽卡紀錄。' : '這台電腦上還沒有抽卡紀錄。';
-            else if (all.length === 0) emptyText = '這個條件下沒有抽到角色。';
-            else emptyText = '找不到符合的角色。';
+        els.empty.hidden = filtered.length > 0;
+        els.empty.replaceChildren();
+        if (filtered.length) return;
+        const action = (text, run) => els.empty.appendChild(smallButton(text, 'btn-link', run));
+        if (!records.length) {
+            if (source === 'pending') els.empty.textContent = '正在讀取抽卡紀錄…';
+            else if (source === 'cloud-error') {
+                els.empty.textContent = '雲端紀錄讀取失敗，這台裝置也沒有紀錄。';
+                action('重新整理', () => location.reload());
+            } else {
+                els.empty.textContent = source === 'cloud' ? '雲端還沒有抽卡紀錄。' : '這台裝置還沒有抽卡紀錄。';
+                const link = el('a', '', '前往抽卡統計');
+                link.href = '/monster-strike-toolbox/gacha/';
+                els.empty.appendChild(link);
+            }
+        } else if (all.length === 0) {
+            els.empty.textContent = '這個帳號或活動類型下沒有抽到角色。';
+        } else {
+            els.empty.textContent = '找不到符合條件的角色。';
+            action('清除搜尋與篩選', () => {
+                els.search.value = '';
+                resetFilters();
+                els.search.focus();
+            });
         }
-        els.empty.hidden = !emptyText;
-        els.empty.textContent = emptyText;
     }
 
     function renderEntry(entry) {
@@ -285,14 +328,16 @@ document.addEventListener('DOMContentLoaded', () => {
 
         const main = el('div', 'catalog-main');
         const rc = entry.rosterChar;
-        if (rc && rc.no) main.appendChild(el('span', 'dex-no', `No.${rc.no}`));
+        const identity = el('span', 'catalog-identity');
+        if (rc && rc.no) identity.appendChild(el('span', 'dex-no', `No.${rc.no}`));
         const shown = rc && nameMode !== 'base' ? Roster.displayName(rc, nameMode) : null;
         const shownName = shown && shown.name !== rc.name ? shown : null;
-        main.appendChild(el('span', `catalog-name ${elementClass(entry.name)}`, shownName ? shownName.name : entry.name));
+        identity.appendChild(el('span', `catalog-name ${elementClass(entry.name)}`, shownName ? shownName.name : entry.name));
         if (shownName) {
-            if (shownName.translated) main.appendChild(el('span', 'tr-badge', '譯'));
-            main.appendChild(el('span', 'base-name', `本名：${entry.name}`));
+            if (shownName.translated) identity.appendChild(el('span', 'tr-badge', '譯'));
+            identity.appendChild(el('span', 'base-name', `本名：${entry.name}`));
         }
+        main.appendChild(identity);
         if (els.sort.value === 'debut') {
             const date = entry.debut;
             main.appendChild(el('span', 'pool-badge catalog-debut', !date ? '時間不明' : date.length === 4 ? `${date} 年` : date));
@@ -300,7 +345,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (entry.pool) {
             const limited = entry.pool.kind === 'limited';
             const label = limited ? (entry.pool.period ? '期間限定' : '限定') : '合作';
-            const where = entry.pool.pools.length ? `：${entry.pool.pools.join('、')}` : (limited ? '（卡池未知）' : '');
+            const where = entry.pool.pools.length ? `・${entry.pool.pools.join('、')}` : (limited ? '（卡池未知）' : '');
             const badge = el('span', `pool-badge pool-${entry.pool.kind}`, label + where);
             badge.title = !entry.pool.pools.length ? '管理員在角色名冊指定的類別，還沒有卡池資料'
                 : limited ? (entry.pool.period ? '特定活動或節日才開的限定轉蛋' : '台版官網限定角色名單上的卡池') : '抽到這隻角色的合作活動';
@@ -323,7 +368,15 @@ document.addEventListener('DOMContentLoaded', () => {
 
         const meta = el('div', 'catalog-meta');
         meta.appendChild(el('span', 'catalog-count', `×${entry.total}`));
-        meta.appendChild(el('span', 'catalog-date', entry.lastDate || '—'));
+        const date = el('time', 'catalog-date');
+        if (entry.lastDate) {
+            date.dateTime = entry.lastDate;
+            date.setAttribute('aria-label', entry.lastDate);
+            const short = entry.lastDate.startsWith(currentYear + '-')
+                ? entry.lastDate.slice(5).replace('-', '/') + ' 抽到' : entry.lastDate.replaceAll('-', '/');
+            date.append(el('span', 'd-none d-md-inline', entry.lastDate), el('span', 'd-md-none', short));
+        } else date.textContent = '—';
+        meta.appendChild(date);
         summary.appendChild(meta);
         details.appendChild(summary);
 
@@ -611,7 +664,7 @@ document.addEventListener('DOMContentLoaded', () => {
             || filterByQuery([{ name: r.character.name, ...searchInfo(r.character) }], els.search.value).length > 0;
         const shown = !q ? byFilter : byFilter.filter(matches);
 
-        els.summary.textContent = `名冊 ${data.characters.length} 隻角色，有狀況 ${rows.filter(isIssue).length} 隻`
+        els.summary.textContent = `名冊 ${data.characters.length} 隻角色・有狀況 ${rows.filter(isIssue).length} 隻`
             + (shown.length !== rows.length ? `（符合條件 ${shown.length} 隻）` : '');
         showRosterRows(shown);
     }
@@ -648,6 +701,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const wrap = el('div');
         const label = el('label', '', text);
         if (hint) label.appendChild(el('span', 'hint', ` ${hint}`));
+        if (control.matches('input, select, textarea')) control.setAttribute('aria-label', text);
         wrap.append(label, control);
         return wrap;
     }
@@ -684,6 +738,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const openedBase = roster.base;
         const form = el('form', 'roster-form');
         const error = el('div', 'roster-error');
+        error.setAttribute('role', 'alert');
 
         const name = el('input', 'form-control form-control-sm');
         name.type = 'text';
@@ -714,17 +769,21 @@ document.addEventListener('DOMContentLoaded', () => {
         const addFormRow = (f = {}) => {
             const r = el('div', 'roster-form-row');
             const fname = el('input', 'form-control form-control-sm');
+            fname.setAttribute('aria-label', '形態名稱');
             fname.type = 'text';
             fname.placeholder = '形態的名稱';
             fname.value = f.name || '';
             const ftype = selectOf([['', '（形態）'], ...Roster.FORMS.map((x) => [x, x]),
                 ...(f.form && !Roster.FORMS.includes(f.form) ? [[f.form, f.form]] : [])], f.form);
+            ftype.setAttribute('aria-label', '形態種類');
             const no = el('input', 'form-control form-control-sm');
+            no.setAttribute('aria-label', '形態圖鑑編號');
             no.type = 'number';
             no.min = '1';
             no.placeholder = '圖鑑編號';
             no.value = f.no || '';
             const ftr = el('input', 'form-control form-control-sm form-tr');
+            ftr.setAttribute('aria-label', '形態譯名');
             ftr.type = 'text';
             ftr.placeholder = '譯名（只顯示與搜尋）';
             ftr.value = f.tr || '';
@@ -767,10 +826,15 @@ document.addEventListener('DOMContentLoaded', () => {
             const character = read();
             if (c.outside && !character.kind) {
                 error.textContent = '請選類別（名冊只放限定、期間限定、合作）';
+                kind.focus();
                 return;
             }
             const clash = Roster.nameClash(roster.data, c.id, character);
-            if (clash) { error.replaceChildren(renderClash(c, clash, error, openedBase)); return; }
+            if (clash) {
+                error.replaceChildren(renderClash(c, clash, error, openedBase));
+                name.focus();
+                return;
+            }
             const op = c.id ? { type: 'save', id: c.id, character, shown } : { type: 'add', character, original: c.name };
             const renamed = c.id && poolKey(character.name) !== poolKey(c.name);
             saveRosterOp(op, character.name.trim(), error, openedBase).then((ok) => {
@@ -791,12 +855,14 @@ document.addEventListener('DOMContentLoaded', () => {
 
         // 這隻其實是另一隻角色：併成對方的別名或形態，或修正抽卡紀錄的名稱。
         const target = el('input', 'form-control form-control-sm');
+        target.setAttribute('aria-label', '合併目標角色');
         target.type = 'text';
         target.placeholder = '輸入那隻角色的名稱';
         target.setAttribute('list', c.missing ? 'fix-names' : 'roster-names');
         const choices = [['alias', '是它的別名（另一種寫法）'], ['form', '是它進化後的形態']];
         if (c.missing) choices.push(['fix', '打錯或簡寫（抽卡紀錄改成正確名稱）']);
         const as = selectOf(choices, 'alias');
+        as.setAttribute('aria-label', '合併方式');
         const mergeRow = el('div', 'roster-merge');
         const action = smallButton('合併過去', 'btn-outline-danger', () => {
             error.textContent = '';
@@ -807,14 +873,15 @@ document.addEventListener('DOMContentLoaded', () => {
                 const fromKey = poolKey(c.name);
                 if (poolKey(target.value) === fromKey || (to && poolKey(to) === fromKey)) {
                     error.textContent = '和原本的名稱一樣';
+                    target.focus();
                     return;
                 }
-                if (!to) { error.textContent = '名冊和屬性表都沒有這個名稱，請先確認寫法'; return; }
+                if (!to) { error.textContent = '名冊和屬性表都沒有這個名稱，請先確認寫法'; target.focus(); return; }
                 if (confirm(confirmRenameText(c.name, to))) saveNameFix({ type: 'rename', from: c.name, to }, to);
                 return;
             }
             const into = Roster.findCharacter(roster.data, target.value);
-            if (!into || !into.id) { error.textContent = '名冊裡找不到這個名稱（還沒編號的新角色不能當合併的對象）'; return; }
+            if (!into || !into.id) { error.textContent = '名冊裡找不到這個名稱（還沒編號的新角色不能當合併的對象）'; target.focus(); return; }
             if (!confirm(`把「${c.name}」併成「${into.name}」的${as.value === 'form' ? '形態' : '別名'}？\n\n合併後「${c.name}」不再是獨立的角色，卡池裡用到它的地方都會換成「${into.name}」。合併不能直接復原。`)) return;
             saveRosterOp({ type: 'merge', from: c.id || undefined, fromName: c.name, into: into.id, as: as.value }, into.name, error, openedBase);
         });
@@ -840,6 +907,7 @@ document.addEventListener('DOMContentLoaded', () => {
         box.appendChild(el('div', '', `存不了：「${clash.name}」已經是 ${label(other)}的名稱。`));
         box.appendChild(el('div', 'roster-clash-hint', '是同一隻角色的話，在這裡直接合併（表單裡其他還沒儲存的修改不會存）；不是的話請換一個名稱。'));
         const as = selectOf([['alias', '當別名（另一種寫法）'], ['form', '當形態（進化後）']], 'form');
+        as.setAttribute('aria-label', '合併方式');
         const row = el('div', 'roster-clash-actions');
         const merge = (from, into) => {
             const what = as.value === 'form' ? '形態' : '別名';
@@ -911,13 +979,16 @@ document.addEventListener('DOMContentLoaded', () => {
             list.appendChild(li);
         });
         const pool = el('input', 'form-control form-control-sm');
+        pool.setAttribute('aria-label', '卡池名稱');
         pool.type = 'text';
         pool.placeholder = '卡池名稱，例如：祝宴！怪物彈珠新娘 4';
         pool.setAttribute('list', 'pool-names');
         const month = el('input', 'form-control form-control-sm');
+        month.setAttribute('aria-label', '卡池年月');
         month.type = 'month';
         month.title = '哪一年哪個月的轉蛋';
         const source = el('input', 'form-control form-control-sm');
+        source.setAttribute('aria-label', '公告網址');
         source.type = 'url';
         source.placeholder = '公告網址（選填）';
         const version = selectOf([]);
@@ -949,6 +1020,7 @@ document.addEventListener('DOMContentLoaded', () => {
             updateVersions();
             if (choices.length > 1 && !version.value) {
                 error.textContent = '這個月有多個版本，請選一個';
+                version.focus();
                 return;
             }
             saveRosterOp({ type: 'pool', id: c.id, pool: pool.value, month: month.value, source: source.value,
@@ -960,6 +1032,17 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     function bindFilters() {
+        mobile.addEventListener('change', renderFilters);
+        filterToggle.addEventListener('click', () => {
+            expanded = !expanded;
+            renderFilters();
+        });
+        $('catalog-collapse').addEventListener('click', () => {
+            expanded = false;
+            renderFilters();
+            filterToggle.focus();
+        });
+        $('catalog-filter-reset').addEventListener('click', resetFilters);
         els.editBtn.addEventListener('click', () => setEditMode(!editMode));
         els.issueFilter.addEventListener('change', render);
         let timer = null;

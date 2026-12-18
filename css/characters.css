@@ -1,87 +1,75 @@
-/* =====================================================
-   📖 角色頁專用的樣式 (共用的樣式在 style.css)
-   ===================================================== */
-
-.main-container .page-intro {
-    text-align: center;
-    color: var(--ms-text-muted);
-    font-size: 0.9rem;
-    margin-bottom: 16px;
-}
-
-/* --- 資料來源提示 --- */
-.source-notice {
-    background: var(--accent-light);
-    color: var(--accent-dark);
-    border-radius: 12px;
-    padding: 10px 16px;
-    margin-bottom: 16px;
-    font-size: 0.9rem;
-}
-.source-notice.is-error {
-    background: #ffe6e6;
-    color: #b92b27;
-}
-
-/* --- 篩選 --- */
+/* 搜尋與進階條件 */
+.catalog-heading { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 4px; margin-bottom: 12px; }
+.catalog-heading p { margin: 0; color: var(--ms-text-muted); font-size: 14px; }
+.source-notice.is-error { background: var(--ms-danger-soft); color: var(--ms-danger); padding: 10px; margin-bottom: 12px; border-radius: 8px; }
 .filter-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
-    gap: 14px;
+    grid-template-columns: minmax(160px, 1.35fr) repeat(4, minmax(130px, 1fr)) minmax(164px, 1.1fr);
+    gap: 10px;
 }
-.form-label {
-    font-weight: 600;
-    font-size: 0.9rem;
-    margin-bottom: 4px;
+.filter-grid > *, #catalog-advanced > * { min-width: 0; }
+.filter-grid :is(.form-control, .form-select) { font-size: 15px; }
+.filter-grid .form-label { font-size: 14px; font-weight: 600; margin-bottom: 4px; }
+body:not(.edit-mode) #catalog-advanced { display: contents; }
+.catalog-actions { display: none; }
+#catalog-filter-toggle { padding-inline: 2px; white-space: nowrap; font-size: 14px; }
+#catalog-filter-toggle.is-active, #catalog-filter-toggle[aria-expanded="true"] {
+    color: var(--accent-dark);
+    background: var(--accent-light);
+    border-color: var(--accent);
 }
-.form-select, .form-control { border-radius: 8px; }
-
-.tag-filter-group {
-    display: flex;
-    gap: 6px;
-    flex-wrap: wrap;
-}
-/* 標籤篩選按鈕：沒選時白底、選了才填色 (蓋過 style.css 的 .tag-* 填色) */
+#catalog-active-filters { color: var(--ms-text-muted); margin: 8px 0 0; font-size: 13px; white-space: pre-line; overflow-wrap: anywhere; }
+.tag-filter-group { display: flex; gap: 4px; }
 .tag-filter-group .tag-btn {
+    display: grid;
+    place-content: center;
+    grid-auto-flow: column;
+    flex: 1;
     border: 1px solid var(--tag-color);
-    color: var(--tag-color);
-    background-color: var(--ms-surface);
-    border-radius: 8px;
-    padding: 0.375rem 0.75rem;
-}
-.tag-filter-group .tag-btn:hover { background-color: color-mix(in srgb, var(--tag-color) 10%, var(--ms-surface)); color: var(--tag-color); }
-.tag-filter-group .btn-check:checked + .tag-btn {
-    background-color: var(--tag-color);
-    border-color: var(--tag-color);
-    color: white;
-}
-
-.summary {
-    margin: 14px 0 0;
-    color: var(--ms-text-muted);
-    font-weight: 600;
-}
-
-/* --- 角色列表 --- */
-.catalog-list {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-}
-.catalog-item {
-    border: 1px solid var(--accent-light);
-    border-radius: 12px;
+    color: var(--tag-text);
     background: var(--ms-surface);
+    padding-inline: 1px;
 }
-.catalog-item[open] { border-color: var(--accent); }
+.tag-filter-group .btn-check + .tag-btn:hover,
+.tag-filter-group .btn-check:checked + .tag-btn {
+    background: var(--tag-bg);
+    border-color: var(--tag-color);
+    color: var(--tag-text);
+}
+.tag-filter-group .btn-check:checked + .tag-btn { box-shadow: inset 0 0 0 2px var(--tag-color); }
+.btn-check:checked + .tag-btn::before { content: "✓"; }
+.summary { margin: 10px 0; font-size: 15px; font-weight: 600; color: var(--accent-dark); overflow-wrap: anywhere; }
+body.edit-mode .filter-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (max-width: 1023.98px) { .filter-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 767.98px) {
+    .catalog-heading { align-items: flex-start; flex-direction: column; margin-bottom: 8px; }
+    .catalog-heading p { font-size: 13px; }
+    .filter-grid { grid-template-columns: minmax(0, 1fr) 120px 60px; gap: 8px; }
+    .filter-grid :is(.form-control, .form-select) { font-size: 16px; }
+    #sort-select { padding-left: 6px; }
+    .catalog-search { grid-column: 1 / -1; }
+    .filter-grid > div > .form-label { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+    body:not(.edit-mode) #catalog-advanced { display: grid; grid-column: 1 / -1; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+    #catalog-advanced > :has(.tag-filter-group), .catalog-actions { grid-column: 1 / -1; }
+    .catalog-actions { display: flex; justify-content: space-between; }
+    body.edit-mode .filter-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 359.98px) {
+    .filter-grid { grid-template-columns: minmax(0, 1fr) 60px; }
+    .catalog-account { grid-column: 1 / -1; }
+}
+
+/* 角色列表 */
+.catalog-item { border-top: 1px solid var(--ms-border); }
+.catalog-item[open] > .catalog-summary { background: var(--accent-light); box-shadow: inset 3px 0 var(--accent); }
 .catalog-summary {
     list-style: none;
     cursor: pointer;
     display: flex;
-    justify-content: space-between;
     align-items: center;
-    gap: 12px;
-    padding: 10px 14px;
+    gap: 10px;
+    min-height: 52px;
+    padding: 8px;
 }
 .catalog-summary::-webkit-details-marker { display: none; }
 .catalog-summary::before {
@@ -99,15 +87,16 @@
     align-items: center;
     gap: 6px 10px;
 }
+.catalog-identity { display: contents; }
 .catalog-name {
     font-weight: 700;
-    font-size: 1.05rem;
+    font-size: 16px;
     overflow-wrap: anywhere;
 }
 .similar-badge {
     font-size: 0.75rem;
-    background: #fff3cd;
-    color: #8a6d00;
+    background: var(--tag-orb-bg);
+    color: var(--tag-orb-text);
     border-radius: 6px;
     padding: 2px 8px;
     overflow-wrap: anywhere;
@@ -119,6 +108,7 @@
     gap: 12px;
 }
 .catalog-count {
+    font-size: 16px;
     font-weight: 700;
     color: var(--accent-dark);
     min-width: 2.5em;
@@ -126,7 +116,7 @@
 }
 .catalog-date {
     color: var(--ms-text-muted);
-    font-size: 0.85rem;
+    font-size: 13px;
     font-variant-numeric: tabular-nums;
 }
 
@@ -173,8 +163,6 @@
 }
 .event-tag {
     font-size: 0.75rem;
-    color: white;
-    background: var(--tag-color);
     border-radius: 4px;
     padding: 0 6px;
 }
@@ -186,25 +174,23 @@
     margin: 20px 0;
 }
 
-@media (max-width: 576px) {
-    .catalog-summary { padding: 10px; }
-    .catalog-detail { padding-left: 14px; }
+@media (max-width: 767.98px) {
+    .catalog-summary { padding: 8px 4px; min-height: 68px; gap: 6px; }
+    .catalog-main { gap: 4px; }
+    .catalog-identity { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; width: 100%; }
+    .catalog-main .pool-badge { max-width: 100%; }
+    .catalog-detail { padding: 8px 0; }
+    .event-date { flex-basis: 100%; }
+    .event-row { min-height: 44px; }
+    .roster-form-row > input:first-child { grid-column: 1 / -1; }
     .catalog-meta { flex-direction: column; align-items: flex-end; gap: 0; }
 }
 
 /* 管理員：名稱修正 */
-.admin-badge {
-    font-size: 0.75rem;
-    background: var(--accent);
-    color: #fff;
-    border-radius: 6px;
-    padding: 2px 8px;
-    margin-left: 4px;
-}
 .fixed-badge {
     font-size: 0.75rem;
-    background: color-mix(in srgb, var(--ms-success) 14%, var(--ms-surface));
-    color: var(--ms-success);
+    background: var(--tag-free-bg);
+    color: var(--tag-free-text);
     border-radius: 6px;
     padding: 2px 8px;
     overflow-wrap: anywhere;
@@ -237,15 +223,9 @@
     font-size: 0.9rem;
 }
 .fix-row span { overflow-wrap: anywhere; }
-.btn-accent {
-    background: var(--accent);
-    border-color: var(--accent);
-    color: #fff;
-}
-.btn-accent:hover { background: var(--accent-dark); border-color: var(--accent-dark); color: #fff; }
 .event-rawname {
     font-size: 0.75rem;
-    color: #2e7d32;
+    color: var(--tag-free-text);
 }
 
 /* 活動名稱：連到行事曆 */
@@ -306,3 +286,7 @@ a.event-name:hover { color: var(--accent-dark); text-decoration-color: currentCo
 .form-name { overflow-wrap: anywhere; }
 /* 編輯模式的形態列：譯名輸入框獨佔一行 */
 .roster-form-row .form-tr { grid-column: 1 / -1; }
+
+.empty-message :is(a, button) { color: var(--accent-dark); display: inline-flex; min-height: 44px; align-items: center; }
+.account-head, .roster-form, .event-rawname, .admin-panel { overflow-wrap: anywhere; }
+.roster-fields > *, .roster-form > *, .roster-form-row > * { min-width: 0; }
