@@ -525,7 +525,7 @@ const monthOfMatch = (entry) => {
     return s ? `${s[1]}-${s[2]}` : '';
 };
 
-//   month：選填，entry 的 match 看不出年月時 ("=活動名稱") 用這個
+//   month：選填，entry 的 match 看不出年月時用這個
 function insertEntry(list, entry, month) {
     const next = [...list];
     if (entry.kind === 'collab') {
@@ -673,7 +673,7 @@ function planCollab(poolsData, item) {
     // 新卡池和既有的合作卡池同名 = 舊作品的復刻 (2026-12「五等分的新娘」是 2024-10 那 5 體的復刻)：
     // 名稱加上「（年-月 複刻）」，看得出是復刻，也避免之後改到別期 (不用「・複刻 N」，那是同一活動底下的子卡池)
     const poolName = existing.length === 0 && raw.some((p) => p.kind === 'collab' && p.pool === baseName) ? `${baseName}（${month} 複刻）` : baseName;
-    // 這個轉蛋名稱也出現在同一篇另一個轉蛋的名稱裡時，「年-月月+名稱」會對到另一場活動，改用 "=活動名稱"
+    // 這個轉蛋名稱也出現在同一篇另一個轉蛋的名稱裡時，「年-月月+名稱」會對到另一場活動，改用 "年-月月=活動名稱"
     // 分開的轉蛋裡沒寫名稱、這期又沒選到的段落：不知道是哪一場活動，只標出來 (不再當成複刻)
     //   寧可多標：只有一個沒名稱段落時通常已由公告原本那場活動處理 (splitArticleEvents)，那時這則可忽略
     all.filter((s) => separate.length && !sections.includes(s) && !s.gachaName)
@@ -716,7 +716,7 @@ function planCollab(poolsData, item) {
                 main.notes);
         }
     } else {
-        matchKeys = nested ? [`=${bare}`] : [`${month}月+${baseName}`];
+        matchKeys = nested ? [`${month}月=${bare}`] : [`${month}月+${baseName}`];
         const entry = { pool: poolName, kind: 'collab', match: matchKeys, source: event.source, chars: main.names };
         flag(`新的合作卡池「${poolName}」（比對關鍵字 ${matchKeys[0]}），請確認卡池名稱`);
         apply({ ...current, pools: insertEntry(current.pools, entry, month) },

@@ -442,3 +442,19 @@ test('pools.json：2026 年的獨立復刻轉蛋各自一場活動、一池，�
     // STARLIGHT 那個轉蛋也轉出祭典限定角色
     assert.ok(poolsForEvent(POOLS, '2026-07月 STARLIGHT MIRAGE×劇場版 咒術迴戰 0').some((p) => p.kind === 'limited' && p.pool === 'Starlight Mirage'));
 });
+
+test('match "年-月月=名稱"：同年月同名才算；別的年月、名稱只是包含的不算；舊的 "=名稱" 和 "年-月月+關鍵字" 結果不變', () => {
+    const pools = readPools({ pools: [
+        { pool: '新', kind: 'collab', match: ['2026-12月=五等分的新娘'], chars: ['甲'] },
+        { pool: '舊等號', kind: 'collab', match: ['=五等分的新娘'], chars: ['乙'] },
+        { pool: '關鍵字', kind: 'collab', match: ['2026-12月+五等分的新娘'], chars: ['丙'] }
+    ] });
+    const of = (name) => matchingPools(pools, name).map((p) => p.pool);
+    assert.deepEqual(of('2026-12月 五等分的新娘'), ['新', '舊等號', '關鍵字']);
+    assert.deepEqual(of('2027-12月 五等分的新娘'), ['舊等號']);          // 跨年同名：新寫法不中，舊 "=名稱" 照舊中
+    assert.deepEqual(of('2026-11月 五等分的新娘'), ['舊等號']);
+    assert.deepEqual(of('2026-12月 保證1體！怪物彈珠聖誕節×五等分的新娘'), ['關鍵字']);   // 只是包含：等號都不中，關鍵字照舊中
+    assert.deepEqual(of('五等分的新娘'), ['舊等號']);                     // 活動名稱沒有年月：新寫法不中
+    // 合作卡池的月份取得到 (第一次推出用)
+    assert.deepEqual(pools[0].match, [['=五等分的新娘', '2026-12月']]);
+});

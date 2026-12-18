@@ -25,6 +25,8 @@
     //   kind：limited (常設轉蛋活動的限定角色) | collab (合作活動的角色)
     //   match：活動名稱含有其中一組的「全部」關鍵字就算這個卡池，例如 "世代+2015"；省略時用卡池名稱
     //          "=名稱" 表示活動名稱 (去掉開頭的年月) 要和它完全相同。一篇公告同時開好幾個卡池時用
+    //          "年-月月=名稱" (例 "2026-12月=五等分的新娘")：活動年月也要相同。同一篇公告的轉蛋名稱互相包含
+    //          (「怪物彈珠聖誕節×五等分的新娘」和「五等分的新娘」) 時用，別的年份同名活動不會對到
     //          (「怪物彈珠世代」同時開 2019、2018…各年份的卡池：各年份那個月的版本都加上 "=怪物彈珠世代")
     //   months：限定卡池用。這個名單是哪幾個月的活動 (取自那期官網公告)，例如 ["2024-09"]。
     //           同一個卡池每期的角色不同 (新增限定角色、移到別的卡池)，所以每期公告各自一個版本；
@@ -55,7 +57,13 @@
                 pool: p.pool,
                 kind: p.kind,
                 match: (Array.isArray(p.match) && p.match.length > 0 ? p.match : [p.pool])
-                    .map((m) => (String(m).startsWith('=') ? ['=' + poolKey(String(m).slice(1))] : String(m).split('+').map(poolKey).filter(Boolean)))
+                    .map((m) => {
+                        const text = String(m);
+                        // "年-月月=名稱" (2026-12-18 起)：活動年月相同，而且去掉年月後的名稱完全相同 → ['=名稱', '年-月月']
+                        const dated = text.match(/^(\d{4}-\d{1,2}月)=(.+)$/);
+                        if (dated) return ['=' + poolKey(dated[2]), poolKey(dated[1])];
+                        return text.startsWith('=') ? ['=' + poolKey(text.slice(1))] : text.split('+').map(poolKey).filter(Boolean);
+                    })
                     .filter((parts) => parts.length > 0),
                 months: readMonths(p),
                 variant: typeof p.variant === 'string' ? p.variant.trim() : '',
@@ -77,10 +85,10 @@
     function matchingPools(pools, eventName) {
         const key = poolKey(eventName);
         if (!key) return [];
-        // "=名稱"：活動名稱 (去掉開頭的年月) 要和它完全相同
+        // "=名稱"：活動名稱 (去掉開頭的年月) 要和它完全相同；"年-月月=名稱" 另外要活動年月相同
         const bare = poolKey(String(eventName || '').trim().replace(/^\d{4}-\d{1,2}月\s*/, ''));
         return pools.filter((p) => p.match.some((parts) => (parts[0][0] === '='
-            ? parts[0].slice(1) === bare
+            ? parts[0].slice(1) === bare && parts.slice(1).every((part) => key.startsWith(part))
             : parts.every((part) => key.includes(part)))));
     }
 

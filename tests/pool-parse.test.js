@@ -673,7 +673,7 @@ test('一篇公告兩個分開的轉蛋：各算一場活動、各一個卡池�
     const r = X.planPoolChanges(old, items);
     assert.deepEqual(r.data.pools.map((p) => [p.pool, p.match, p.chars, !!p.rerun]), [
         ['怪物彈珠聖誕節×五等分的新娘', ['2026-12月+怪物彈珠聖誕節×五等分的新娘'], ['中野一花α', '中野二乃α'], false],
-        ['五等分的新娘（2026-12 複刻）', ['=五等分的新娘'], ['中野一花', '中野二乃'], false],
+        ['五等分的新娘（2026-12 複刻）', ['2026-12月=五等分的新娘'], ['中野一花', '中野二乃'], false],
         ['五等分的新娘', ['2024-10月+五等分的新娘'], ['中野一花', '中野二乃'], false]
     ]);
     const parsed = readPools(r.data);
@@ -688,6 +688,10 @@ test('一篇公告兩個分開的轉蛋：各算一場活動、各一個卡池�
     const later = X.planPoolChanges(r.data, [{ event: { ...events[1], event: '2028-03月 五等分的新娘', date: '2028-03-01', source: 'https://example.com/2028' }, data }]);
     assert.ok(later.changes.every((c) => c.type === 'new-collab'));
     assert.deepEqual(later.data.pools.find((p) => p.pool === '五等分的新娘（2026-12 複刻）').chars, ['中野一花', '中野二乃']);
+    // 抽卡統計上兩場各自只列自己那池
+    const laterPools = readPools(later.data);
+    assert.deepEqual(poolsForEvent(laterPools, '2028-03月 五等分的新娘').map((p) => p.pool), ['五等分的新娘（2028-03 複刻）']);
+    assert.deepEqual(poolsForEvent(laterPools, '2026-12月 五等分的新娘').map((p) => p.pool), ['五等分的新娘（2026-12 複刻）']);
 });
 
 test('好幾個轉蛋段落：短名稱只出現在另一段的長名稱裡時不算', () => {
