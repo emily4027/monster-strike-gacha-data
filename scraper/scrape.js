@@ -5,6 +5,8 @@
 //   node scraper/scrape.js            正式執行，需要環境變數 FIREBASE_SERVICE_ACCOUNT (service account 金鑰 JSON)
 //   node scraper/scrape.js --dry-run  只顯示會新增什麼，不寫入；活動清單改讀抽卡統計網站上的 events.json
 //   加上 --pool-items <檔案>         把這次讀到的卡池資料存成檔案 (給 apply-pools.js 用)
+//   環境變數 RECHECK=<公告網址,...>   這幾篇公告即使處理過也重讀一次 (一篇公告有好幾個分開的轉蛋時，補上清單還沒有的那幾場；
+//                                     已經在清單裡的不改名、不重複新增)。workflow 手動執行的「重讀公告」就是填這個
 //
 // GitHub Actions 每天台灣時間中午 12:00 執行 (見 .github/workflows/scrape.yml)。
 'use strict';
@@ -12,7 +14,7 @@
 const fs = require('fs');
 const path = require('path');
 const { SITE, parseNewsList, parseArticle, mergeEvents, fillEndDates } = require('./parse.js');
-const { extractPoolData } = require('./pool-parse.js');
+const { extractPoolData, splitArticleEvents } = require('./pool-parse.js');
 
 const NEWS_URL = `${SITE}/news/`;
 const FALLBACK_EVENTS_URL = 'https://emily4027.github.io/monster-strike-toolbox/gacha/events.json';
@@ -48,18 +50,23 @@ async function fetchText(url) {
 }
 
 // 抓列表上還沒處理過的公告，回傳解析出的轉蛋活動 (poolData：公告裡的卡池角色，見 pool-parse.js)
-async function scrapeGachaEvents(knownSources) {
+//   recheck：即使處理過也要重讀的公告網址
+async function scrapeGachaEvents(knownSources, recheck = new Set()) {
     const items = parseNewsList(await fetchText(NEWS_URL));
     // 一篇都讀不到 = 官網版面改了，讓 workflow 失敗，GitHub 會寄信通知
     if (items.length === 0) throw new Error('公告列表一篇都讀不到，官網版面可能改了，請檢查 scraper/parse.js');
 
     const found = [];
     for (const item of items) {
-        if (knownSources.has(item.url)) continue;
+        if (knownSources.has(item.url) && !recheck.has(item.url)) continue;
         try {
             const html = await fetchText(item.url);
             const event = parseArticle(html, item.url, item.title);
-            if (event) found.push({ ...event, poolData: extractPoolData(html) });
+            if (event) {
+                // 一篇公告有好幾個分開的轉蛋時各算一場活動 (卡池資料共用整篇，卡池那邊依活動名稱挑段落)
+                const poolData = extractPoolData(html);
+                splitArticleEvents(event, poolData).forEach((e) => found.push({ ...e, poolData }));
+            }
         } catch (error) {
             console.warn(`[略過] ${item.url}：${error.message}`);
         }
@@ -67,6 +74,11 @@ async function scrapeGachaEvents(knownSources) {
     }
     console.log(`公告 ${items.length} 篇，轉蛋活動 ${found.length} 篇（已處理過的不重抓）`);
     return found;
+}
+
+// 環境變數 RECHECK：逗號或空白分隔的官網公告網址
+function readRecheck() {
+    return new Set(String(process.env.RECHECK || '').split(/[\s,]+/).filter((u) => u.startsWith(`${SITE}/news/`)));
 }
 
 const taipeiDate = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Taipei' });
@@ -114,11 +126,13 @@ async function scrapeLinkedEvents(events, poolSeen, skip) {
 }
 
 // 卡池資料：用活動清單裡的名稱和標籤 (公告和既有活動視為同一場時，以清單為準)
-function savePoolItems(scraped, events, linked = []) {
+//   links：mergeEvents 回傳的對應 (同一篇公告拆成好幾場時，各自對到清單裡的那一場)
+function savePoolItems(scraped, events, linked = [], links = []) {
     const index = process.argv.indexOf('--pool-items');
     if (index === -1 || !process.argv[index + 1]) return;
     const items = scraped.map((s) => {
-        const match = events.find((e) => e.source === s.source) || s;
+        const link = links.find((l) => l.scraped === s);
+        const match = (link && link.event) || events.find((e) => e.source === s.source) || s;
         return { event: { event: match.event, date: match.date, tag: match.tag, source: s.source }, data: s.poolData };
     });
     const flags = [];
@@ -148,10 +162,10 @@ function appendLog({ added, updated }) {
 async function dryRun() {
     const existing = JSON.parse(await fetchText(FALLBACK_EVENTS_URL));
     console.log(`[試跑] 活動清單讀抽卡統計的 events.json（${existing.length} 筆），不會寫入任何地方`);
-    const scraped = await scrapeGachaEvents(new Set([...readSeen(), ...existing.map((e) => e.source).filter(Boolean)]));
+    const scraped = await scrapeGachaEvents(new Set([...readSeen(), ...existing.map((e) => e.source).filter(Boolean)]), readRecheck());
     const merged = mergeEvents(existing, scraped);
     printResult(merged);
-    savePoolItems(scraped, merged.events);
+    savePoolItems(scraped, merged.events, [], merged.links);
 }
 
 async function run() {
@@ -166,7 +180,7 @@ async function run() {
     const before = snap.exists && Array.isArray(snap.data().events) ? snap.data().events : [];
     if (before.length === 0) throw new Error('雲端活動清單是空的，為避免建立不完整的清單，先不寫入');
     const seen = readSeen();
-    const scraped = await scrapeGachaEvents(new Set([...seen, ...before.map((e) => e.source).filter(Boolean)]));
+    const scraped = await scrapeGachaEvents(new Set([...seen, ...before.map((e) => e.source).filter(Boolean)]), readRecheck());
     // 管理員在行事曆貼了公告網址的活動
     const poolSeen = readPoolSeen();
     const linked = await scrapeLinkedEvents(before, new Set(poolSeen), new Set(scraped.map((s) => s.source)));
@@ -188,7 +202,7 @@ async function run() {
     appendLog(result);
     saveSeen(seen, scraped);
     savePoolSeen(poolSeen, [...scraped.map((s) => s.source), ...linked.map((l) => l.event.source)]);
-    savePoolItems(scraped, result.events, linked);
+    savePoolItems(scraped, result.events, linked, result.links);
 }
 
 const main = process.argv.includes('--dry-run') ? dryRun : run;

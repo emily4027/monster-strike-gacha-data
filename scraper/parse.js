@@ -161,15 +161,34 @@ function sameEvent(existing, scraped) {
 
 // 只新增、不刪除，也不改你手動設定的名稱、日期、標籤。
 // 已經抓過的公告 (source 相同) 跳過；同一天開始、名稱互相包含的活動視為同一場，只補上缺少的 endDate / source。
+// 同一篇公告拆成好幾場活動時 (分開的轉蛋，見 pool-parse.js splitArticleEvents)：
+//   名稱長的先對，清單裡的一場活動只對給其中一場；對不到的照樣新增，不會被名稱包含它的另一場吃掉
+//   (「五等分的新娘」不會併進「怪物彈珠聖誕節×五等分的新娘」)。清單裡已經有這篇公告的活動時，也補上還沒有的那幾場
+// 回傳 links：[{ scraped, event }]，每一場公告活動對到的清單活動 (卡池資料用清單裡的名稱)
 function mergeEvents(existing, scrapedList) {
     const events = existing.map((e) => ({ ...e }));
     const added = [];
     const updated = [];
-    for (const s of scrapedList) {
-        if (!s) continue;
-        if (events.some((e) => e.source === s.source)) continue;
-        const match = events.find((e) => e.event === s.event || sameEvent(e, s));
+    const links = [];
+    const valid = scrapedList.filter(Boolean);
+    const perSource = new Map();
+    valid.forEach((s) => perSource.set(s.source, (perSource.get(s.source) || 0) + 1));
+    const firstAt = (src) => valid.findIndex((x) => x.source === src);
+    const order = [...valid].sort((a, b) => firstAt(a.source) - firstAt(b.source) || matchKey(b.event).length - matchKey(a.event).length);
+    const claimed = new Set();
+    for (const s of order) {
+        const siblings = perSource.get(s.source) > 1;
+        // 只有同一篇拆出的活動才要避開已經對過的；單一場活動照舊可以對到任何一場
+        const free = siblings ? events.filter((e) => !claimed.has(e)) : events;
+        if (!siblings) {
+            const own = events.find((e) => e.source === s.source);
+            if (own) { links.push({ scraped: s, event: own }); continue; }
+        }
+        const match = free.find((e) => e.event === s.event)
+            || free.find((e) => (!siblings || !e.source || e.source === s.source) && sameEvent(e, s));
         if (match) {
+            claimed.add(match);
+            links.push({ scraped: s, event: match });
             let changed = false;
             if (!match.endDate && s.endDate) { match.endDate = s.endDate; changed = true; }
             if (!match.source) { match.source = s.source; changed = true; }
@@ -179,10 +198,12 @@ function mergeEvents(existing, scrapedList) {
         const entry = { event: s.event, date: s.date, endDate: s.endDate, tag: s.tag, source: s.source };
         events.push(entry);
         added.push(entry);
+        claimed.add(entry);
+        links.push({ scraped: s, event: entry });
     }
     // 和抽卡統計一樣，新的活動排前面
     events.sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
-    return { events, added, updated };
+    return { events, added, updated, links };
 }
 
 // 管理員貼了公告網址的活動：公告的結束日補進清單 (只補空的結束日，其他欄位不動)

@@ -1,7 +1,8 @@
 {
   "說明": "活動 → 可以抽到的角色。抽卡統計選好活動後，會把符合的卡池角色列成按鈕。kind：limited (常設轉蛋活動的限定角色) / collab (合作活動的角色)。match：活動名稱含有其中一組的全部關鍵字 (用 + 連接) 就算這個卡池，省略時用卡池名稱；比對時忽略空白、間隔號、全形半形、大小寫。chars 是角色名冊 (characters.json) 的編號；names 是編號 → 名稱，寫檔時從名冊產生，不要手動改。months (限定卡池用，YYYY-MM 陣列)：這個名單是哪幾個月的活動，取自那期官網公告；活動只用自己那個月的版本，沒有時不顯示這個卡池。沒有 months 的是預設版本 (官網限定角色名單 2026-06-23)，只用來標出角色屬於哪個限定卡池。合作卡池的 match 用「年-月月+作品名」，避免同一作品的第 1、2 彈互相對到。",
   "pools": [
-    {"pool": "怪物彈珠聖誕節×五等分的新娘", "kind": "collab", "match": ["2026-12月+怪物彈珠聖誕節×五等分的新娘"], "source": "https://www.monster-strike.com.tw/news/20261217_5h.html", "chars": ["c0990", "c0991", "c0992", "c0993", "c0994", "c0150", "c0151", "c0152", "c0153", "c0154"]},
+    {"pool": "怪物彈珠聖誕節×五等分的新娘", "kind": "collab", "match": ["2026-12月+怪物彈珠聖誕節×五等分的新娘"], "source": "https://www.monster-strike.com.tw/news/20261217_5h.html", "chars": ["c0990", "c0991", "c0992", "c0993", "c0994"]},
+    {"pool": "五等分的新娘（2026-12 複刻）", "kind": "collab", "match": ["=五等分的新娘"], "source": "https://www.monster-strike.com.tw/news/20261217_5h.html", "chars": ["c0150", "c0151", "c0152", "c0153", "c0154"]},
     {"pool": "藍色監獄", "kind": "collab", "match": ["2026-11月+藍色監獄"], "source": "https://www.monster-strike.com.tw/news/20261029_bl.html", "chars": ["c0001", "c0002", "c0003"]},
     {"pool": "無職轉生 ～到了異世界就拿出真本事～", "kind": "collab", "match": ["2026-11月+無職轉生 ～到了異世界就拿出真本事～"], "source": "https://www.monster-strike.com.tw/news/20261112_mt.html", "chars": ["c0004", "c0005", "c0006"]},
     {"pool": "黃泉使者", "kind": "collab", "match": ["2026-10月+黃泉使者"], "source": "https://www.monster-strike.com.tw/news/20261015_tk.html", "chars": ["c0007", "c0008", "c0009"]},

@@ -24,6 +24,10 @@ on:
         description: '回補的起始日 (YYYY-MM-DD)'
         type: string
         default: '2023-09-01'
+      recheck:
+        description: '重讀公告 (官網公告網址，逗號分隔；處理過的也重讀，補上清單還沒有的分開轉蛋，不改既有活動)'
+        type: string
+        default: ''
       fill_events:
         description: '補上舊活動的公告連結與結束日 (scraper/fill-events.json，只補空的欄位)'
         type: boolean
@@ -83,6 +87,7 @@ jobs:
       - name: 抓取並新增活動
         env:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          RECHECK: ${{ inputs.recheck }}
         run: node scraper/scrape.js --pool-items "$RUNNER_TEMP/pool-items.json"
 
       # 有新增活動時 commit 紀錄檔 (也讓 repo 保持有動靜，排程才不會因 60 天沒活動被停用)

@@ -520,14 +520,17 @@ const maxMonth = (p) => rawMonths(p).slice().sort().pop() || '';
 
 const monthOfMatch = (entry) => {
     const m = (entry.match || []).map((x) => String(x).match(/^(\d{4}-\d{2})月/)).find(Boolean);
-    return m ? m[1] : '';
+    if (m) return m[1];
+    const s = String(entry.source || '').match(/\/news\/(\d{4})(\d{2})\d{2}/);
+    return s ? `${s[1]}-${s[2]}` : '';
 };
 
-function insertEntry(list, entry) {
+//   month：選填，entry 的 match 看不出年月時 ("=活動名稱") 用這個
+function insertEntry(list, entry, month) {
     const next = [...list];
     if (entry.kind === 'collab') {
         // 合作卡池依年月由新到舊
-        const month = monthOfMatch(entry);
+        month = monthOfMatch(entry) || month || '';
         const at = next.findIndex((p) => p.kind === 'collab' && monthOfMatch(p) < month);
         const lastCollab = next.reduce((idx, p, i) => (p.kind === 'collab' ? i : idx), -1);
         next.splice(at === -1 ? lastCollab + 1 : at, 0, entry);
@@ -563,9 +566,46 @@ function pickSections(sections, eventName) {
     const exact = sections.filter((s) => s.gachaName && matchKey(s.gachaName) === key);
     if (exact.length) return exact.slice(0, 1);
     const contained = sections.filter((s) => s.gachaName && key.includes(matchKey(s.gachaName)));
-    if (contained.length) return contained;
+    // 短名稱只出現在另一段的長名稱裡時不算 (「保證1體！怪物彈珠聖誕節×五等分的新娘」裡的「五等分的新娘」)；
+    // 活動名稱另外寫到它時才算 (「咒術迴戰 & STARLIGHT MIRAGE×劇場版 咒術迴戰 0」的「咒術迴戰」)
+    const own = contained.filter((s) => !onlyInside(key, matchKey(s.gachaName),
+        contained.map((o) => matchKey(o.gachaName)).filter((k) => k !== matchKey(s.gachaName) && k.includes(matchKey(s.gachaName)))));
+    if (own.length) return own;
     const unnamed = sections.filter((s) => !s.gachaName);
     return unnamed.length === 1 ? unnamed : null;
+}
+
+// short 在 key 裡的每一次出現，都落在某個 longer 的出現範圍內
+function onlyInside(key, short, longers) {
+    if (!longers.length) return false;
+    const covered = [];
+    longers.forEach((long) => {
+        for (let i = key.indexOf(long); i !== -1; i = key.indexOf(long, i + 1)) covered.push([i, i + long.length]);
+    });
+    for (let i = key.indexOf(short); i !== -1; i = key.indexOf(short, i + 1)) {
+        if (!covered.some(([a, b]) => a <= i && i + short.length <= b)) return false;
+    }
+    return true;
+}
+
+// 一篇公告有好幾個不同名稱、各自有★6（獸神化前）角色表的轉蛋段落 = 分開、不互通的轉蛋，各算一場活動
+//   (2026-12「怪物彈珠聖誕節×五等分的新娘」和「五等分的新娘」；使用者 2026-12-18 確認兩池分開)
+//   同一段落裡的好幾張表 (第1彈、第2彈) 仍是同一個轉蛋。回傳轉蛋名稱 (依公告順序，去掉重複)；不到兩個時回傳 []
+function separateGachas(collab) {
+    const names = [];
+    (collab || []).forEach((s) => {
+        if (!s.gachaName || !(s.tables || [s.rows]).some((t) => t.some((r) => isStar6Base(r.rarity)))) return;
+        if (!names.some((n) => matchKey(n) === matchKey(s.gachaName))) names.push(s.gachaName);
+    });
+    return names.length >= 2 ? names : [];
+}
+
+// 公告解析出的一場活動 → 分開的轉蛋各一場 (名稱「年-月月 轉蛋名稱」，日期、標籤、來源相同)；不用拆時原樣回傳
+function splitArticleEvents(event, poolData) {
+    const names = separateGachas(poolData && poolData.collab);
+    const month = String(event.event).match(/^\d{4}-\d{2}月/);
+    if (!names.length || !month) return [event];
+    return names.map((name) => ({ ...event, event: `${month[0]} ${name}` }));
 }
 
 const result = (data, change, flags) => ({ data, changes: change ? [change] : [], flags });
@@ -603,7 +643,11 @@ function planCollab(poolsData, item) {
             + all.map((s) => `「${s.heading}」→ ${s.star6.join('、')}`).join('；'));
         return none;
     }
-    const existing = poolsForEvent(parsed, event.event).filter((p) => p.kind === 'collab' && !p.rerun);
+    // 分開的轉蛋 (separateGachas)：其他有名稱的段落是另一場活動，不當成這期的複刻
+    const separate = separateGachas(all);
+    const exactOnly = (p) => p.match.length > 0 && p.match.every((parts) => parts[0][0] === '=');
+    const existing = poolsForEvent(parsed, event.event).filter((p) => p.kind === 'collab' && !p.rerun
+        && !(exactOnly(p) && p.source && p.source !== event.source));
     if (existing.length > 1) {
         flag(`活動名稱對到好幾個合作卡池（${existing.map((p) => p.pool).join('、')}），需要手動處理`);
         return none;
@@ -616,14 +660,19 @@ function planCollab(poolsData, item) {
     const bare = event.event.replace(/^\d{4}-\d{2}月\s*/, '');
     const combo = bare.match(/^[^×]*祭\s*×\s*(.+)$/);
     const gacha = sections.map((s) => s.gachaName).find(Boolean) || '';
-    const poolName = existing.length === 1 ? existing[0].pool
+    const baseName = existing.length === 1 ? existing[0].pool
         : (gacha && !(combo && /祭$/.test(gacha)) ? gacha : (combo ? combo[1].trim() : (gacha || bare)));
+    // 新卡池和既有的合作卡池同名 = 舊作品的復刻 (2026-12「五等分的新娘」是 2024-10 那 5 體的復刻)：
+    // 名稱加上「（年-月 複刻）」，看得出是復刻，也避免之後改到別期 (不用「・複刻 N」，那是同一活動底下的子卡池)
+    const poolName = existing.length === 0 && raw.some((p) => p.kind === 'collab' && p.pool === baseName) ? `${baseName}（${month} 複刻）` : baseName;
+    // 這個轉蛋名稱也出現在同一篇另一個轉蛋的名稱裡時，「年-月月+名稱」會對到另一場活動，改用 "=活動名稱"
+    const nested = separate.some((n) => matchKey(n) !== matchKey(gacha) && matchKey(n).includes(matchKey(gacha || bare)));
     const mainRaw = sections.flatMap((s) => s.lists[0]);
     const mainGacha = sections.map((s) => s.gachaName).find(Boolean) || '';
     const reruns = [
         ...sections.flatMap((s) => s.lists.slice(1).map((names, i) => ({ names, label: s.listLabels[i + 1] }))),
         // 其他轉蛋段落：表格寫了第幾彈就用它；沒寫時用段落自己的轉蛋名稱 (和這期的不同才用)
-        ...all.filter((s) => !sections.includes(s)).flatMap((s) => s.lists.map((names, i) => ({
+        ...all.filter((s) => !sections.includes(s) && !(separate.length && s.gachaName)).flatMap((s) => s.lists.map((names, i) => ({
             names,
             label: s.listLabels[i] || (s.gachaName && matchKey(s.gachaName) !== matchKey(mainGacha) ? s.gachaName : '')
         })))
@@ -655,10 +704,10 @@ function planCollab(poolsData, item) {
                 main.notes);
         }
     } else {
-        matchKeys = [`${month}月+${poolName}`];
+        matchKeys = nested ? [`=${bare}`] : [`${month}月+${baseName}`];
         const entry = { pool: poolName, kind: 'collab', match: matchKeys, source: event.source, chars: main.names };
         flag(`新的合作卡池「${poolName}」（比對關鍵字 ${matchKeys[0]}），請確認卡池名稱`);
-        apply({ ...current, pools: insertEntry(current.pools, entry) },
+        apply({ ...current, pools: insertEntry(current.pools, entry, month) },
             { type: 'new-collab', pool: poolName, event: event.event, source: event.source, chars: main.names, added: main.names, removed: [] },
             main.notes);
     }
@@ -1088,6 +1137,7 @@ function describePoolChanges({ changes, flags }) {
 
 module.exports = {
     splitNameCell, parseLimitedLists, parseLimitedTables, parseHeadingLists, pickSections, parseCollabSections, isStar6Base, extractPoolData,
+    separateGachas, splitArticleEvents,
     colorElement, cellElements, mergeElements,
     splitGlued, knownNames, cleanNames, planPoolChanges, formatPoolsJson, describePoolChanges
 };

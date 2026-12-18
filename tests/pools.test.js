@@ -413,3 +413,13 @@ test('第一次推出依名冊、最早的卡池紀錄、單一年份世代判�
     ]) assert.deepEqual(lookup(name), { date, source }, name);
     assert.deepEqual(buildDebutLookup(pools)('手填'), { date: '2023-07', source: 'pool' });
 });
+
+test('pools.json：2026-12 聖誕節×五等分的新娘 和 五等分的新娘 分開兩池 (20261217_5h)', () => {
+    const of = (name) => poolsForEvent(POOLS, name).map((p) => [p.pool, p.chars]);
+    const xmas = [['怪物彈珠聖誕節×五等分的新娘', ['中野一花α', '中野二乃α', '中野三玖α', '中野四葉α', '中野五月α']]];
+    // 使用者紀錄所在的活動 (清單裡叫「保證1體！…」) 仍然對到聖誕節那池，只有 5 個聖誕角色
+    assert.deepEqual(of('2026-12月 保證1體！怪物彈珠聖誕節×五等分的新娘'), xmas);
+    assert.deepEqual(of('2026-12月 怪物彈珠聖誕節×五等分的新娘'), xmas);
+    assert.deepEqual(of('2026-12月 五等分的新娘'), [['五等分的新娘（2026-12 複刻）', ['中野一花', '中野二乃', '中野三玖', '中野四葉', '中野五月']]]);
+    assert.deepEqual(of('2024-10月 超獸神祭×五等分的新娘').filter(([p]) => /五等分/.test(p)).map(([p]) => p), ['五等分的新娘']);
+});

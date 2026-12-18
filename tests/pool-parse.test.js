@@ -458,7 +458,7 @@ test('活動名稱對不到表頭寫的卡池：這期的版本加上 "=活動�
     assert.deepEqual(poolsForEvent(readPools(r.data), '2026-07月 世足特別轉蛋').map((p) => [p.pool, p.chars]), [[pool, ['新角色甲', '新角色乙']]]);
 });
 
-test('合作複刻：表格前面寫的第幾彈、其他轉蛋段落的名稱，存成複刻卡池的 label', () => {
+test('合作複刻：表格前面寫的第幾彈存成複刻卡池的 label；其他有名稱的轉蛋段落是分開的活動，不當複刻', () => {
     const { readPools, poolsForEvent } = require('../pools.js');
     const rows = (names) => '<table><tbody><tr><th>角色</th><th>稀有度</th><th>屬性</th></tr>'
         + names.map((n) => `<tr><td>${n}</td><td>★6（獸神化前）</td><td>火</td></tr>`).join('') + '</tbody></table>';
@@ -470,14 +470,16 @@ test('合作複刻：表格前面寫的第幾彈、其他轉蛋段落的名稱�
     const r = X.planPoolChanges({ pools: [] }, [item('2026-10月 測試作品 第2彈', '2026-10-01', 'collab', html)]);
     assert.deepEqual(r.data.pools.map((p) => [p.pool, p.label || '', p.chars]), [
         ['測試作品', '', ['新甲', '新乙']],
-        ['測試作品・複刻 1', '第1彈', ['舊甲', '舊乙']],
-        ['測試作品・複刻 2', '聖誕節 × 測試作品', ['聖誕甲α']]
+        ['測試作品・複刻 1', '第1彈', ['舊甲', '舊乙']]
     ]);
-    assert.deepEqual(poolsForEvent(readPools(r.data), '2026-10月 測試作品 第2彈').map((p) => p.label), ['', '第1彈', '聖誕節 × 測試作品']);
+    assert.deepEqual(poolsForEvent(readPools(r.data), '2026-10月 測試作品 第2彈').map((p) => p.label), ['', '第1彈']);
+    // 「聖誕節 × 測試作品」是另一場活動 (2026-12-18 起：分開、不互通的轉蛋各算一場)
+    assert.deepEqual(X.splitArticleEvents({ event: '2026-10月 測試作品 第2彈', date: '2026-10-01' }, X.extractPoolData(html)).map((e) => e.event),
+        ['2026-10月 測試作品', '2026-10月 聖誕節 × 測試作品']);
     // 舊資料的複刻卡池沒有 label：名單相同也補上
     const old = { pools: r.data.pools.map(({ label, ...p }) => p) };
     const again = X.planPoolChanges(old, [item('2026-10月 測試作品 第2彈', '2026-10-01', 'collab', html)]);
-    assert.deepEqual(again.changes.map((c) => [c.type, c.label]), [['update-rerun', '第1彈'], ['update-rerun', '聖誕節 × 測試作品']]);
+    assert.deepEqual(again.changes.map((c) => [c.type, c.label]), [['update-rerun', '第1彈']]);
     assert.equal(X.planPoolChanges(again.data, [item('2026-10月 測試作品 第2彈', '2026-10-01', 'collab', html)]).changes.length, 0);
 });
 
@@ -633,4 +635,63 @@ test('新系列轉蛋：回傳常駐原名、依名稱去重，略過回補活�
     ], { kinds: { [poolKey('鄭和')]: 'regular' } });
     assert.deepEqual(r.regulars, ['鄭和', '伊能忠敬']);
     assert.deepEqual(X.planPoolChanges(POOLS(), []).regulars, []);
+});
+
+// 2026-12-17 公告 (20261217_5h)：轉蛋「怪物彈珠聖誕節×五等分的新娘」和轉蛋「五等分的新娘」分開、不互通，
+// 另有 1 人限 1 次的「保證1體！怪物彈珠聖誕節×五等分的新娘」(沒有角色表)。爬蟲把活動命名成保證 1 體那個，卡池又把兩段合成一池
+const XMAS = (() => {
+    const table = (rows) => '<table><tbody><tr><th>角色名</th><th>稀有度</th><th>屬性</th></tr>'
+        + rows.map(([n, e]) => `<tr><td>${n}</td><td>★6（獸神化前）</td><td>${e}</td></tr>`).join('') + '</tbody></table>';
+    return '<h2>舉辦轉蛋「怪物彈珠聖誕節×五等分的新娘」！還有可以免費獲得1體的轉蛋！</h2>'
+        + '<h3>舉辦轉蛋「怪物彈珠聖誕節×五等分的新娘」</h3><p>▼轉蛋活動期間：<br>2026年12月18日（五）12:00～2027年1月2日（六） 11:59</p>'
+        + table([['中野一花α', '火'], ['中野二乃α', '水']])
+        + '<p>轉蛋「怪物彈珠聖誕節×五等分的新娘」中不會轉出轉蛋「五等分的新娘」裡的5體合作活動角色。</p>'
+        + '<h3>舉辦轉蛋「保證1體！怪物彈珠聖誕節×五等分的新娘」！</h3><p>轉蛋「保證1體！怪物彈珠聖誕節×五等分的新娘」中，保證會轉出「中野一花α」「中野二乃α」其中1體</p>'
+        + '<h2>介紹合作活動角色！</h2>'
+        + '<h2>轉蛋「五等分的新娘」開跑！</h2>' + table([['中野一花', '光'], ['中野二乃', '闇']])
+        + '<h2>合作活動新手禮包登場！</h2>';
+})();
+
+test('一篇公告兩個分開的轉蛋：各算一場活動、各一個卡池，不合成一池；保證1體 (沒有角色表) 不算', () => {
+    const { readPools, poolsForEvent } = require('../pools.js');
+    const data = X.extractPoolData(XMAS);
+    assert.deepEqual(X.separateGachas(data.collab), ['怪物彈珠聖誕節×五等分的新娘', '五等分的新娘']);
+    const base = { event: '2026-12月 保證1體！怪物彈珠聖誕節×五等分的新娘', date: '2026-12-18', endDate: '2027-01-02', tag: 'collab', source: 'https://example.com/5h' };
+    const events = X.splitArticleEvents(base, data);
+    assert.deepEqual(events.map((e) => [e.event, e.date, e.endDate, e.tag, e.source]), [
+        ['2026-12月 怪物彈珠聖誕節×五等分的新娘', '2026-12-18', '2027-01-02', 'collab', 'https://example.com/5h'],
+        ['2026-12月 五等分的新娘', '2026-12-18', '2027-01-02', 'collab', 'https://example.com/5h']
+    ]);
+    // 只有一個轉蛋的公告不拆
+    assert.deepEqual(X.splitArticleEvents({ event: '2026-05月 作品A' }, X.extractPoolData(COLLAB)), [{ event: '2026-05月 作品A' }]);
+
+    // 2024 年已經有同名的「五等分的新娘」卡池
+    const old = { pools: [{ pool: '五等分的新娘', kind: 'collab', match: ['2024-10月+五等分的新娘'], source: 'https://example.com/2024', chars: ['中野一花', '中野二乃'] }] };
+    const items = events.map((e) => ({ event: e, data }));
+    const r = X.planPoolChanges(old, items);
+    assert.deepEqual(r.data.pools.map((p) => [p.pool, p.match, p.chars, !!p.rerun]), [
+        ['怪物彈珠聖誕節×五等分的新娘', ['2026-12月+怪物彈珠聖誕節×五等分的新娘'], ['中野一花α', '中野二乃α'], false],
+        ['五等分的新娘（2026-12 複刻）', ['=五等分的新娘'], ['中野一花', '中野二乃'], false],
+        ['五等分的新娘', ['2024-10月+五等分的新娘'], ['中野一花', '中野二乃'], false]
+    ]);
+    const parsed = readPools(r.data);
+    const poolsOf = (name) => poolsForEvent(parsed, name).map((p) => p.pool);
+    assert.deepEqual(poolsOf('2026-12月 怪物彈珠聖誕節×五等分的新娘'), ['怪物彈珠聖誕節×五等分的新娘']);
+    assert.deepEqual(poolsOf('2026-12月 五等分的新娘'), ['五等分的新娘（2026-12 複刻）']);
+    assert.deepEqual(poolsOf('2026-12月 保證1體！怪物彈珠聖誕節×五等分的新娘'), ['怪物彈珠聖誕節×五等分的新娘']);
+    assert.deepEqual(poolsOf('2024-10月 超獸神祭×五等分的新娘'), ['五等分的新娘']);
+    // 再跑一次 (包含清單裡舊名稱「保證1體！…」的活動) 不會再改
+    assert.equal(X.planPoolChanges(r.data, [...items, { event: base, data }]).changes.length, 0);
+    // 以後別的月份辦同名的「五等分的新娘」：不會改到 2026-12 這一池
+    const later = X.planPoolChanges(r.data, [{ event: { ...events[1], event: '2028-03月 五等分的新娘', date: '2028-03-01', source: 'https://example.com/2028' }, data }]);
+    assert.ok(later.changes.every((c) => c.type === 'new-collab'));
+    assert.deepEqual(later.data.pools.find((p) => p.pool === '五等分的新娘（2026-12 複刻）').chars, ['中野一花', '中野二乃']);
+});
+
+test('好幾個轉蛋段落：短名稱只出現在另一段的長名稱裡時不算', () => {
+    const s = (gachaName) => ({ gachaName, rows: [] });
+    const a = [s('怪物彈珠聖誕節×五等分的新娘'), s('五等分的新娘')];
+    assert.deepEqual(X.pickSections(a, '2026-12月 保證1體！怪物彈珠聖誕節×五等分的新娘'), [a[0]]);
+    // 活動名稱另外寫到短名稱時兩段都算
+    assert.deepEqual(X.pickSections(a, '2026-12月 五等分的新娘＆怪物彈珠聖誕節×五等分的新娘'), a);
 });

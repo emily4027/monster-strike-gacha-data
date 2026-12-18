@@ -152,3 +152,25 @@ test('貼上的公告：只補空的結束日，其他活動和欄位不動', ()
     assert.equal(r.filled.length, 1);
     assert.equal(P.fillEndDates(events, [{ source: url, endDate: '2026-11-01' }]).filled.length, 0);   // 比開始日早：不補
 });
+
+test('合併：同一篇公告拆成好幾場活動 → 名稱互相包含也各自新增；清單已有其中一場時只補其他場', () => {
+    const src = 'https://x/5h';
+    const xmas = { event: '2026-12月 怪物彈珠聖誕節×五等分的新娘', date: '2026-12-18', endDate: '2027-01-02', tag: 'collab', source: src };
+    const quint = { event: '2026-12月 五等分的新娘', date: '2026-12-18', endDate: '2027-01-02', tag: 'collab', source: src };
+    // 第一次讀到：兩場都新增 (短的排前面也一樣)
+    const first = P.mergeEvents([], [quint, xmas]);
+    assert.deepEqual(first.added.map((e) => e.event).sort(), [quint.event, xmas.event].sort());
+    assert.deepEqual(first.links.map((l) => [l.scraped.event, l.event.event]).sort(), [[quint.event, quint.event], [xmas.event, xmas.event]].sort());
+    // 清單已經有這篇公告的活動 (之前用保證1體那個名稱新增的)：不改名、不重複，只補「五等分的新娘」
+    const existing = [{ event: '2026-12月 保證1體！怪物彈珠聖誕節×五等分的新娘', date: '2026-12-18', endDate: '2027-01-02', tag: 'collab', source: src }];
+    const again = P.mergeEvents(existing, [xmas, quint]);
+    assert.deepEqual(again.added.map((e) => e.event), [quint.event]);
+    assert.deepEqual(again.updated, []);
+    assert.equal(again.events.length, 2);
+    assert.equal(again.links.find((l) => l.scraped === xmas).event.event, existing[0].event);   // 卡池用清單裡的名稱
+    // 兩場都已經在清單：什麼都不做
+    assert.deepEqual(P.mergeEvents(again.events, [xmas, quint]).added, []);
+    // 單一場活動的公告：清單已有同來源 (管理員改過名) 照舊跳過
+    const single = P.mergeEvents([{ event: '改過的名稱', date: '2026-12-18', source: 'https://x/one' }], [{ ...quint, source: 'https://x/one' }]);
+    assert.deepEqual(single.added, []);
+});
