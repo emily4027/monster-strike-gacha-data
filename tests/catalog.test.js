@@ -230,7 +230,9 @@ test('當前卡池分組依類型、常設順序和最新日期排序，合作�
         limited('水系'), limited('火系'), limited('世代 2019'),
         limited('世代 2019', ['2024-11']), limited('夏季', ['2024-08', '2025-08']), limited('水系', ['2026-03']),
         collab('作品', ['E', 'K'], '20230402_ch.html'), collab('作品 第2彈', ['G'], '20250307_ch.html'),
-        collab('作品 第2彈・複刻 1', ['K', 'F'], '20250307_ch.html')
+        collab('作品 第2彈・複刻 1', ['K', 'F'], '20250307_ch.html'),
+        // 獨立轉蛋的復刻 (「（年-月 複刻）」)：較新也不搶原彈的組
+        collab('作品（2026-12 複刻）', ['E'], '20261217_ch.html')
     ] });
     const entry = (name, kind, pool = '', period = false) => ({ name, pool: kind ? { kind, pools: pool ? [pool] : [], period } : null });
     const entries = [
@@ -243,7 +245,8 @@ test('當前卡池分組依類型、常設順序和最新日期排序，合作�
     const groups = groupByPool(entries, pools);
     assert.deepEqual(groups.map(({ name, entries }) => [name, entries.map((e) => e.name)]), [
         ['水系', ['A', 'W']], ['火系', ['B']], ['夏季', ['C']], ['世代 2019', ['D']],
-        ['2026-02月 臨時活動', ['H']], ['作品 第2彈', ['F', 'G']], ['作品', ['E', 'K-2']],
+        // 「作品」最近一次復刻在 2026-12，排最前；組名仍是原彈「作品」
+        ['作品', ['E', 'K-2']], ['2026-02月 臨時活動', ['H']], ['作品 第2彈', ['F', 'G']],
         ['限定', ['L']], ['期間限定', ['P']], ['合作', ['I']], ['常駐與其他', ['Z']]
     ]);
     assert.deepEqual(sortCatalog(entries, 'pool', pools), groups.flatMap((g) => g.entries));

@@ -289,7 +289,7 @@ document.addEventListener('DOMContentLoaded', () => {
         found.forEach((p) => {
             const block = el('div', 'pool-block');
             const head = el('div', 'pool-head');
-            head.appendChild(el('span', `pool-badge pool-${p.kind}`, p.kind !== 'collab' ? '本家限定' : (p.rerun ? '合作限定・複刻' : '合作限定')));
+            head.appendChild(el('span', `pool-badge pool-${p.kind}`, p.kind !== 'collab' ? '本家限定' : (p.rerun || /（\d{4}-\d{2}\s*複刻）$/.test(p.pool) ? '合作限定・複刻' : '合作限定')));
             // 複刻的卡池顯示它自己的標題 (「第1彈」，或那個轉蛋的名稱)，不是「主卡池・複刻 N」
             head.appendChild(el('span', 'pool-name', p.label || p.pool));
             block.appendChild(head);

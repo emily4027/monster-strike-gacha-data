@@ -190,7 +190,8 @@
                 keepLatest(limitedDates, p.pool, p.months[p.months.length - 1] || '');
                 return;
             }
-            const name = p.pool.replace(/・複刻\s+\d+$/, '');
+            // 複刻：同一活動底下的「・複刻 N」，或獨立轉蛋的「（年-月 複刻）」(2026-12 起)
+            const name = p.pool.replace(/・複刻\s+\d+$/, '').replace(/\s*（\d{4}-\d{2}\s*複刻）$/, '');
             const date = poolSourceDate(p.source);
             keepLatest(collabDates, name, date);
             p.chars.forEach((character) => {
