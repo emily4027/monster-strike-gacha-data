@@ -719,7 +719,7 @@ test('空帳號展開新增表單，篩選時新增仍計數，並清空表單�
     assert.equal(node('unit-name').focused, true);
     assert.equal(node('owned-success').textContent, '已新增，目前篩選沒有顯示');
     assert.equal(node('unit-count').textContent, '顯示 0／總 1 隻');
-    const [notice] = page.timers.values();
+    const notice = [...page.timers.values()].find(({ delay }) => delay !== 10000);   // 10000 是登入解鎖的保險計時
     assert.equal(notice.delay, 3000);
     notice.callback();
     assert.equal(node('owned-success').textContent, '');

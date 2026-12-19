@@ -979,7 +979,13 @@
         S.loadToolboxMenu();
         renderChoices();
         openFor(null);
-        S.initAuth(openFor).then((available) => {
+        // 登入確認前先鎖住編輯區：登入後會換成雲端資料，打到一半的內容會不見。
+        // 收到登入結果或登入服務逾時就解鎖；服務載入了卻一直沒回報，最多再等 10 秒
+        const unlock = () => { $('owned-editor').inert = false; };
+        $('owned-editor').inert = true;
+        S.initAuth((nextUser) => { unlock(); return openFor(nextUser); }).then((available) => {
+            if (available) root.setTimeout?.(unlock, 10000);
+            else unlock();
             if (!available && ready) S.setStatus('error', '存在這台裝置（登入暫時無法使用）');
         });
         Promise.allSettled([S.loadRoster(), S.loadNameFixes()]).then(([roster, fixes]) => {

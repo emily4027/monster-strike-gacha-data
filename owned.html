@@ -255,14 +255,15 @@
         </footer>
     </div>
 
-    <script type="module" src="js/firebase.js"></script>
+    <!-- async：登入服務連線慢時不要拖住整頁 -->
+    <script type="module" src="js/firebase.js" async></script>
     <script src="pools.js" defer></script>
     <script src="roster.js" defer></script>
-    <script src="/monster-strike-toolbox/shared/shared.js" defer></script>
+    <script src="/monster-strike-toolbox/shared/shared.js?v=1.14.1" defer></script>
     <script src="/monster-strike-toolbox/shared/owned.js" defer></script>
     <script src="/monster-strike-toolbox/gacha/notes.js" defer></script>
-    <script src="js/common.js" defer></script>
+    <script src="js/common.js?v=1.23.1" defer></script>
     <script src="js/owned-view.js" defer></script>
-    <script src="js/owned-page.js" defer></script>
+    <script src="js/owned-page.js?v=1.23.1" defer></script>
 </body>
 </html>

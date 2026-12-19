@@ -53,9 +53,13 @@
         set(key, value) { try { localStorage.setItem(key, value); } catch (e) { /* 無痕模式等情況可忽略 */ } }
     };
 
-    // 等 firebase.js (module) 掛好全域：最多 5 秒、每 100ms 一次；共用檔沒載入時退回簡單輪詢
-    async function waitForFirebase() {
-        const ready = () => !!(root.firebaseFns && root.db && root.firebaseAuth);
+    // 等 firebase.js (module) 掛好全域：最多 5 秒、每 100ms 一次；共用檔沒載入時退回簡單輪詢。
+    // 整頁共用同一次結果：不會一半資料用備援、另一半卻登入成功 (管理員會看著舊的名稱修正存檔)
+    const firebaseLoaded = () => !!(root.firebaseFns && root.db && root.firebaseAuth);
+    let firebaseWait = null;
+    const waitForFirebase = () => (firebaseWait = firebaseWait || pollFirebase());
+    async function pollFirebase() {
+        const ready = firebaseLoaded;
         if (MS && MS.waitFor) return MS.waitFor(ready, { interval: 100, timeout: FIREBASE_WAIT_RETRIES * 100 });
         for (let i = 0; i < FIREBASE_WAIT_RETRIES; i++) {
             if (ready()) return true;
@@ -306,6 +310,7 @@
         const loginBtn = document.getElementById('google-login-btn');
         if (!(await waitForFirebase())) {
             loginBtn.disabled = true;
+            if (MS && MS.recoverLateLogin) MS.recoverLateLogin(firebaseLoaded, (text) => setStatus('offline', text));
             return false;
         }
         const { onAuthStateChanged, GoogleAuthProvider, signInWithPopup, signOut } = fns();
