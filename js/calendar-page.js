@@ -110,7 +110,7 @@ document.addEventListener('DOMContentLoaded', () => {
             records = S.readLocalRecords();
             recordsSource = records.length ? 'local' : '';
             recordsState = 'ready';
-            if (!firebaseUnavailable) S.setStatus('local', '未登入・使用本機紀錄');
+            if (!firebaseUnavailable) S.setStatus('local', '未登入・僅存本機');
         }
         updateAccountFilter();
         render();

@@ -702,6 +702,8 @@
                 ? '這裡顯示登入前留在這台裝置的角色資料。登入後的變更存在雲端。' : '');
         }
 
+        // 初次開頁先顯示本機資料，等登入服務回報後才標示未登入。
+        let localStatus = '存在這台裝置';
         async function openFor(nextUser) {
             if (unitDialog.open) unitDialog.close();
             if (filterDialog.open) filterDialog.close();
@@ -733,7 +735,7 @@
                 renderChoices();
                 render();
             }
-            S.setStatus(user ? 'saving' : 'local', user ? '正在讀取雲端角色資料…' : '存在這台裝置');
+            S.setStatus(user ? 'saving' : 'local', user ? '正在讀取雲端角色資料…' : localStatus);
             try {
                 const nextStore = user ? cloudStore(user.uid, activeRevision) : localStore;
                 const loaded = user ? await nextStore.importLocal() : nextStore.read();
@@ -742,7 +744,7 @@
                 store = nextStore;
                 data = loaded;
                 ready = true;
-                S.setStatus(user ? 'online' : 'local', user ? '已同步雲端' : '存在這台裝置');
+                S.setStatus(user ? 'online' : 'local', user ? '已同步雲端' : localStatus);
                 if (user) channel?.postMessage(authKey(user.uid));
             } catch (cause) {
                 if (activeRevision !== revision) return;
@@ -983,7 +985,11 @@
         // 收到登入結果或登入服務逾時就解鎖；服務載入了卻一直沒回報，最多再等 10 秒
         const unlock = () => { $('owned-editor').inert = false; };
         $('owned-editor').inert = true;
-        S.initAuth((nextUser) => { unlock(); return openFor(nextUser); }).then((available) => {
+        S.initAuth((nextUser) => {
+            localStatus = '未登入・僅存本機';
+            unlock();
+            return openFor(nextUser);
+        }).then((available) => {
             if (available) root.setTimeout?.(unlock, 10000);
             else unlock();
             if (!available && ready) S.setStatus('error', '存在這台裝置（登入暫時無法使用）');

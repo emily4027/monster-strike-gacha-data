@@ -35,7 +35,7 @@
         id: 'gacha-data',
         name: '轉蛋資料庫',
         url: 'https://emily4027.github.io/monster-strike-gacha-data/',
-        emoji: '🗂️'
+        icon: 'bi-archive', emoji: '🗂️'
     };
 
     const FIREBASE_WAIT_RETRIES = 50;   // 每次間隔 100ms

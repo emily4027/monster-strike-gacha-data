@@ -1,6 +1,6 @@
 .owned-main { display: flex; flex-direction: column; gap: .875rem; }
-.owned-heading h2 { font-size: 18px; font-weight: 700; margin: 0; }
-.owned-main h3 { font-size: 1.2rem; margin: 0; }
+.owned-heading h2 { font-size: var(--ms-fs-lg); font-weight: 700; margin: 0; }
+.owned-main h3 { font-size: var(--ms-fs-h2); margin: 0; }
 .owned-main p { margin: 0; }
 #owned-editor, .owned-section { display: grid; grid-template-columns: minmax(0, 1fr); gap: .75rem; min-width: 0; }
 .owned-main fieldset { min-width: 0; }
@@ -13,20 +13,20 @@
 .owned-toolbar { grid-template-columns: minmax(0, 1fr) auto 152px; }
 #unit-filter { min-width: 72px; }
 #unit-sort { width: 100%; min-width: 0; text-overflow: clip; }
-#unit-active-filters { font-size: 14px; color: var(--ms-text-muted); }
+#unit-active-filters { font-size: var(--ms-fs-base); color: var(--ms-text-muted); }
 #unit-unlinked, #unit-link-notice, .owned-tile-warning {
     background: var(--tag-orb-bg);
     color: var(--tag-orb-text);
     font-weight: 600;
-    font-size: 13px;
+    font-size: var(--ms-fs-sm);
     border-radius: 6px;
     overflow-wrap: anywhere;
 }
-#unit-unlinked { padding: 6px 8px; font-size: 14px; border: 1px solid var(--tag-orb); }
+#unit-unlinked { padding: 6px 8px; font-size: var(--ms-fs-base); border: 1px solid var(--tag-orb); }
 #unit-link-notice { padding: 8px; }
 #unit-show-all { justify-self: center; }
 .owned-danger { border-top: 1px solid var(--ms-border); padding-top: 8px; }
-#owned-error, #unit-dialog-error { color: var(--ms-danger); background: var(--ms-danger-soft); }
+#owned-error, #unit-dialog-error { color: var(--ms-danger-text); background: var(--ms-danger-soft); }
 @media (min-width: 1024px) {
     #owned-editor { gap: 20px; }
     .owned-workspace { gap: 12px; }
@@ -37,20 +37,20 @@
     .owned-account-bar label, .owned-toolbar label {
         display: block;
         grid-row: 1;
-        font-size: 14px;
+        font-size: var(--ms-fs-base);
         font-weight: 600;
         color: var(--ms-text-muted);
     }
     #account-select, #account-count { grid-row: 2; }
 }
-.owned-count, .owned-result-count { color: var(--ms-text-muted); font-size: .875rem; }
+.owned-count, .owned-result-count { color: var(--ms-text-muted); font-size: var(--ms-fs-base); }
 .owned-count { white-space: nowrap; }
 .owned-empty { text-align: center; color: var(--ms-text-muted); padding: 1.25rem .5rem; }
 .owned-row { display: flex; flex-wrap: wrap; align-items: end; gap: .5rem; }
 .owned-row > label { flex: 1 1 13rem; min-width: 0; }
 .owned-actions { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
 .owned-action-end { margin-inline-start: auto; }
-.owned-main :is(button, select, .form-control) { min-height: 44px; }
+.owned-main :is(button, select, .form-control) { min-height: var(--ms-control-h); }
 .owned-main button { min-width: 44px; }
 .owned-main > button { align-self: start; }
 .owned-main .ms-btn { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
@@ -62,7 +62,7 @@
     border-radius: var(--ms-r-md);
     padding: .75rem;
 }
-.owned-disclosure summary { min-height: 44px; padding-block: .65rem; font-weight: 600; cursor: pointer; }
+.owned-disclosure summary { min-height: var(--ms-control-h); padding-block: .65rem; font-weight: 600; cursor: pointer; }
 .owned-disclosure > :not(summary) { margin-block-start: .5rem; }
 .owned-disclosure { padding: 0; border: 0; border-top: 1px solid var(--ms-border); background: none; border-radius: 0; }
 .owned-disclosure[open] { padding-block-end: .75rem; }
@@ -71,7 +71,7 @@
     display: flex;
     align-items: center;
     gap: .4rem;
-    min-height: 44px;
+    min-height: var(--ms-control-h);
     padding-inline: .6rem;
     border: 1px solid var(--ms-border-strong);
     border-radius: var(--ms-r-md);
@@ -81,7 +81,7 @@
 .owned-filter-elements [aria-pressed="true"],
 #unit-filter.is-active { background: var(--ms-accent-soft); border-color: var(--ms-accent); color: var(--ms-text); }
 .owned-filter-elements input { accent-color: var(--ms-accent); }
-#filter-form legend { float: none; font-weight: 600; font-size: 1rem; }
+#filter-form legend { float: none; font-weight: 600; font-size: var(--ms-fs-h3); }
 
 .owned-grid {
     display: grid;
@@ -114,19 +114,18 @@
 .owned-tile[data-element="光"] { --tile-color: #d8ab37; }
 .owned-tile[data-element="闇"] { --tile-color: #a67ee1; }
 .owned-tile:hover { background: color-mix(in srgb, var(--tile-color) 34%, var(--ms-surface)); }
-.owned-tile:focus-visible { outline: 2px solid var(--ms-text); outline-offset: 2px; }
 .owned-tile-name {
     display: -webkit-box;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
     overflow: hidden;
     overflow-wrap: anywhere;
-    font-size: .875rem;
+    font-size: var(--ms-fs-base);
     font-weight: 700;
 }
 .owned-tile-subtitle {
     color: var(--ms-text);
-    font-size: 13px;
+    font-size: var(--ms-fs-sm);
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
@@ -143,9 +142,9 @@
 .owned-dialog::backdrop { background: rgb(0 0 0 / .62); }
 .owned-dialog-header { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
 .owned-dialog > p, .owned-dialog > section, .owned-dialog > form { margin-top: .75rem; }
-.owned-current-name { font-size: 1.35rem; font-weight: 700; overflow-wrap: anywhere; }
+.owned-current-name { font-size: var(--ms-fs-xl); font-weight: 700; overflow-wrap: anywhere; }
 .owned-unit-info { display: flex; flex-wrap: wrap; gap: .5rem 1.5rem; margin: 0; }
-.owned-unit-info dt { color: var(--ms-text-muted); font-size: .875rem; }
+.owned-unit-info dt { color: var(--ms-text-muted); font-size: var(--ms-fs-base); }
 .owned-unit-info dd { margin: .25rem 0 0; }
 .owned-list { list-style: none; padding: 0; margin: 0; }
 .owned-list > li { padding: .5rem 0; border-top: 1px solid var(--ms-border); overflow-wrap: anywhere; }

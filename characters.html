@@ -10,9 +10,9 @@
     <!-- 外觀（深色／淺色／跟隨系統）：載入樣式前先套用，開頁不閃。由頂列工具箱選單切換，5 個工具共用 ms.shared.theme -->
     <script>(function () { try { var t = localStorage.getItem('ms.shared.theme'); if (t === 'light' || t === 'dark') document.documentElement.setAttribute('data-theme', t); } catch (e) {} })();</script>
     <!-- 工具組共用風格（由工具箱提供，改一處五個工具一起變） -->
-    <link rel="stylesheet" href="/monster-strike-toolbox/theme.css">
-    <link rel="stylesheet" href="css/style.css">
-    <link rel="stylesheet" href="css/characters.css">
+    <link rel="stylesheet" href="/monster-strike-toolbox/theme.css?v=1.15.0">
+    <link rel="stylesheet" href="css/style.css?v=1.24.0">
+    <link rel="stylesheet" href="css/characters.css?v=1.24.0">
 </head>
 <body class="ms-page ms-compact gacha-data">
 
@@ -25,19 +25,19 @@
                     </button>
                     <div class="toolbox-items-list">
                         <a href="/monster-strike-toolbox/" class="toolbox-item toolbox-home">
-                            <i class="bi bi-house-fill" aria-hidden="true"></i> 工具箱首頁
+                            <i class="bi bi-house" aria-hidden="true"></i> 工具箱首頁
                         </a>
                         <a href="/monster-strike-toolbox/fruit-assign/" class="toolbox-item">
                             <i class="bi bi-apple" aria-hidden="true"></i> 果實分配
                         </a>
                         <a href="/monster-strike-toolbox/gacha/" class="toolbox-item">
-                            <i class="bi bi-bar-chart-line-fill" aria-hidden="true"></i> 抽卡統計
+                            <i class="bi bi-bar-chart-line" aria-hidden="true"></i> 抽卡統計
                         </a>
                         <a href="/monster-strike-gacha-data/" class="toolbox-item active">
-                            <i class="bi bi-archive-fill" aria-hidden="true"></i> 轉蛋資料庫 (現行)
+                            <i class="bi bi-archive" aria-hidden="true"></i> 轉蛋資料庫 (現行)
                         </a>
                         <a href="/monster-strike-toolbox/bond/" class="toolbox-item">
-                            <i class="bi bi-people" aria-hidden="true"></i> 羈絆場次工具
+                            <i class="bi bi-people" aria-hidden="true"></i> 羈絆場次
                         </a>
                     </div>
                 </div>
@@ -201,8 +201,8 @@
     <script src="pools.js" defer></script>
     <script src="roster.js" defer></script>
     <script src="js/catalog.js" defer></script>
-    <script src="/monster-strike-toolbox/shared/shared.js?v=1.14.1" defer></script>
-    <script src="js/common.js?v=1.23.1" defer></script>
-    <script src="js/characters-page.js" defer></script>
+    <script src="/monster-strike-toolbox/shared/shared.js?v=1.15.0" defer></script>
+    <script src="js/common.js?v=1.24.0" defer></script>
+    <script src="js/characters-page.js?v=1.24.0" defer></script>
 </body>
 </html>

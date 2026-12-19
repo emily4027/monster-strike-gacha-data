@@ -164,7 +164,7 @@ test('登入讀取中不顯示前一份抽數，登出後遲到的結果不取�
     auth(null);
     finish([]);
     await flush();
-    assert.equal(get('cloudStatusText').textContent, '未登入・使用本機紀錄');
+    assert.equal(get('cloudStatusText').textContent, '未登入・僅存本機');
     assert.equal(get('records-source').textContent, '抽卡紀錄　本機・全部帳號');
     get('eventModal').dispatch('hidden.bs.modal');
     assert.equal(document.activeElement, get('month-list').querySelector('.month-list-item'));
