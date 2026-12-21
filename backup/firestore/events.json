@@ -1,6 +1,13 @@
 {
   "events": [
     {
+      "date": "2026-12-20",
+      "endDate": "2026-12-22",
+      "event": "2026-12月 綠色幻想",
+      "source": "https://www.monster-strike.com.tw/news/20261219_01.html",
+      "tag": "honke"
+    },
+    {
       "date": "2026-12-18",
       "endDate": "2027-01-02",
       "event": "2026-12月 保證1體！怪物彈珠聖誕節×五等分的新娘",
@@ -1197,6 +1204,6 @@
     }
   ],
   "updatedAt": {
-    "__timestamp__": "2026-12-18T09:58:11.710Z"
+    "__timestamp__": "2026-12-20T09:58:40.606Z"
   }
 }
