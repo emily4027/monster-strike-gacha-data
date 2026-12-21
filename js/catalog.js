@@ -32,7 +32,7 @@
 
     // 「虹夏*3、麒麟兒*2」→ [{ name: '虹夏', count: 3 }, { name: '麒麟兒', count: 2 }]
     //   照抄果實分配的 parseGachaCharacters，改動時兩邊要一起改
-    const GACHA_NOT_CHARACTER = /^(?:[\d?？]+\s*抽|\d+\s*顆|\d+|無)$/;
+    const GACHA_NOT_CHARACTER = /^(?:[\d?？]+\s*抽|\d+\s*[顆連石]?|[NnＮｎ]連|[?？]+[.…‥。]*|保底|石|無|沒有|没有|-|－)$/;   // 和抽卡統計 notes.js 的 NOT_CHARACTER 一致
     function parseGachaCharacters(notes) {
         const counts = new Map();
         let last = '';
@@ -50,7 +50,8 @@
                 return;
             }
 
-            const m = p.match(/^(.+?)(?:[ *xX×]+(\d+)[隻體]?|(\d+)[隻體])?$/);
+            // x 只認一個：「赫拉X*2」是「赫拉X」×2，名字結尾的 X 不能當成乘號
+            const m = p.match(/^(.+?)(?:(?:[*×]+|[xX])(\d+)[隻體]?|(\d+)[隻體])?$/);
             if (!m) return;
             let name = m[1].trim();
             let count = parseInt(m[2] || m[3] || '1', 10);
@@ -58,6 +59,10 @@
             if (lead) {
                 count = parseInt(lead[1], 10);
                 name = lead[2].trim();
+            }
+            if (GACHA_NOT_CHARACTER.test(name)) {   // 「保底*2」
+                last = '';
+                return;
             }
             if (!name || count <= 0) return;
             counts.set(name, (counts.get(name) || 0) + count);

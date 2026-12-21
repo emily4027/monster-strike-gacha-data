@@ -107,7 +107,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 S.setStatus('error', '雲端紀錄讀取失敗');
             }
         } else {
-            records = S.readLocalRecords();
+            records = S.readSignedOutRecords();
             recordsSource = records.length ? 'local' : '';
             recordsState = 'ready';
             if (!firebaseUnavailable) S.setStatus('local', '未登入・僅存本機');

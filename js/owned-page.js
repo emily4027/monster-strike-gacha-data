@@ -824,8 +824,8 @@
             accountId = accountSelect.value;
             render();
         });
-        $('account-up').addEventListener('click', () => save((base, now) => O.moveAccount(base, accountId, -1, now)));
-        $('account-down').addEventListener('click', () => save((base, now) => O.moveAccount(base, accountId, 1, now)));
+        $('account-up').addEventListener('click', () => save((base, now) => O.moveAccount(base, accountId, -1, now), undefined, { update: true }));
+        $('account-down').addEventListener('click', () => save((base, now) => O.moveAccount(base, accountId, 1, now), undefined, { update: true }));
         $('account-trash').addEventListener('click', () => {
             if (confirm('將目前的帳號移到垃圾桶？還原帳號後可再查看這個帳號的角色。')) {
                 save((base, now) => O.trashAccount(base, accountId, now),
@@ -886,7 +886,7 @@
             }, () => {
                 draftTags.delete(unit.id);
                 finishUnitEdit('已儲存 ' + unit.name + '的註記');
-            }, { dialog: true });
+            }, { update: true, dialog: true });
         });
         $('unit-trash').addEventListener('click', () => {
             if (!canSaveUnitDialog()) return;
@@ -897,7 +897,7 @@
             }, () => {
                 draftTags.delete(unit.id);
                 finishUnitEdit('已移到垃圾桶：' + unit.name + '，可在下方還原');
-            }, { dialog: true });
+            }, { update: true, dialog: true });
         });
         editSearch.addEventListener('input', () => {
             editSearch.setCustomValidity('');
@@ -972,7 +972,13 @@
             }
         });
         if (channel) channel.onmessage = (event) => { if (user && event.data === authKey(user.uid)) refresh(); };
-        root.addEventListener('focus', refresh);
+        // 切回視窗：登入時 60 秒內不重讀整份雲端清單 (同一台的其他分頁改了會另外通知，存檔時也會再比對雲端)
+        let lastFocusRead = 0;
+        root.addEventListener('focus', () => {
+            if (user && Date.now() - lastFocusRead < 60 * 1000) return;
+            lastFocusRead = Date.now();
+            refresh();
+        });
         root.addEventListener('storage', (event) => {
             if (event.key === O.LOCAL_KEY && !user) refresh();
             if (event.key === P.NAME_MODE_KEY) render();

@@ -130,7 +130,8 @@
         if (!character.name) throw new Error('角色名稱不能是空白');
         if (ELEMENT_RE.test(element || '')) character.element = element;
         Object.assign(character, extra || {});
-        return { data: { ...data, characters: [...listOf(data), character] }, character };
+        // lastId 一起往後：這隻之後就算被合併掉，編號也不會再發給別隻
+        return { data: { ...data, lastId: character.id, characters: [...listOf(data), character] }, character };
     }
 
     // pools.json (chars 是編號) → 爬蟲用的格式 (chars 是名稱)

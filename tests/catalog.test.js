@@ -278,3 +278,19 @@ test('抽卡紀錄的數量不截斷 (和抽卡統計一致)', () => {
     assert.deepEqual(total('甲角色*100、乙角色*2 *150'), { 甲角色: 100, 乙角色: 151 });
     assert.deepEqual(total('甲角色*99999999'), { 甲角色: 99999999 });
 });
+
+test('名字以 X 結尾的角色：X 不是乘號', () => {
+    assert.deepEqual(parseGachaCharacters('赫拉X*2'), [{ name: '赫拉X', count: 2 }]);
+    assert.deepEqual(parseGachaCharacters('赫拉x2'), [{ name: '赫拉', count: 2 }]);
+});
+
+test('全名冊：每個名稱寫成「名稱*2」都讀得回原本的名稱', () => {
+    const { characters } = require('../characters.json');
+    const wrong = characters.map((c) => c.name).filter((n) => !/[\s,，、+]/.test(n))
+        .filter((n) => { const [r] = parseGachaCharacters(n + '*2'); return !r || r.name !== n || r.count !== 2; });
+    assert.deepEqual(wrong, []);
+});
+
+test('「保底」「10連」「？？」不是角色，帶數量也不算', () => {
+    assert.deepEqual(parseGachaCharacters('保底、10連、？？、保底*2、赫拉X*2'), [{ name: '赫拉X', count: 2 }]);
+});

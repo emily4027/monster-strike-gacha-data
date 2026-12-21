@@ -113,6 +113,9 @@
         }
     }
 
+    // 確定沒登入時用的本機紀錄：屬於某個帳號的 (在別的頁面登出後還留著) 不顯示
+    const readSignedOutRecords = () => (storage.get('ms.gacha.last_uid') ? [] : readLocalRecords());
+
     // 只讀取，不寫入 (抽卡統計和果實分配有版本檢查規則，這裡不碰)
     async function readCloudRecords(uid) {
         const snap = await fns().getDoc(docRef(...PATHS.gachaRecords(root.envAppId, uid)));
@@ -391,7 +394,7 @@
     root.Shared = {
         GACHA_LOCAL_KEY, THIS_TOOL,
         el, storage, waitForFirebase,
-        loadEvents, readLocalRecords, readCloudRecords, loadPools, loadPoolsData, loadRoster, saveRosterOp, loadElementClasses, loadElementTable, loadNameFixes, saveNameFix, saveEventEdit, checkAdmin, poolsForEventCount,
+        loadEvents, readLocalRecords, readSignedOutRecords, readCloudRecords, loadPools, loadPoolsData, loadRoster, saveRosterOp, loadElementClasses, loadElementTable, loadNameFixes, saveNameFix, saveEventEdit, checkAdmin, poolsForEventCount,
         setStatus, initAuth, loadToolboxMenu
     };
 })(this);

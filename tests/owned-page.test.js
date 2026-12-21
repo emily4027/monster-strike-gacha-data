@@ -749,9 +749,11 @@ test('詳情可儲存註記、移到角色垃圾桶並還原，每次成功回�
     const change = (base, accountId, id, fields) => ({
         ...base, units: { [accountId]: base.units[accountId].map((row) => row.id === id ? { ...row, ...fields } : row) }
     });
+    let held = ownedData(sourced);
     const page = await openPage({
-        read: () => ownedData(sourced),
-        save: (_, next) => next,
+        read: () => held,
+        save: (_, next) => (held = next),
+        update: (edit) => (held = edit(held)),
         mutations: {
             setUnitTags: (data, account, id, tags) => change(data, account, id, { tags }),
             trashUnit: (data, account, id) => change(data, account, id, { state: 'trashed' }),

@@ -16,6 +16,7 @@
     function poolKey(name) {
         return String(name || '')
             .replace(/[！-～]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0))
+            .replace(/[Ⅰ-ⅿ]/g, (c) => c.normalize('NFKC'))   // 官網同一隻有時寫「海盜Ⅱ」、有時寫「海盜 II」
             .replace(/[\s·・‧•.]/g, '')
             .toLowerCase()
             .replace(/[。，,、!?]+$/, '');

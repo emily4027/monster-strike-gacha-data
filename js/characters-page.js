@@ -156,7 +156,7 @@ document.addEventListener('DOMContentLoaded', () => {
         });
         if (!user) {
             S.setStatus('local', '未登入・僅存本機');
-            setRecords(S.readLocalRecords(), 'local');
+            setRecords(S.readSignedOutRecords(), 'local');
             return;
         }
         S.setStatus('saving', '正在讀取雲端紀錄…');
@@ -1062,7 +1062,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
         // 抽卡統計在其他分頁改了本機紀錄時，自動更新
         window.addEventListener('storage', (e) => {
-            if (e.key === S.GACHA_LOCAL_KEY && source === 'local') setRecords(S.readLocalRecords(), 'local');
+            if (e.key === S.GACHA_LOCAL_KEY && source === 'local') setRecords(S.readSignedOutRecords(), 'local');
         });
     }
 

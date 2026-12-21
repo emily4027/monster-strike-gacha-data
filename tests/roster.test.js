@@ -553,3 +553,17 @@ test('foldEdits 與 applyOp：往返不丟 tr', () => {
     // 輸出的 characters.json 一行一隻也帶 tr
     assert.ok(R.formatRoster(out.data).includes('"tr":"譯尼奧"'));
 });
+
+test('編號不重複使用：最新那隻被合併掉後，下一隻也拿新的編號', () => {
+    const one = R.addCharacter({ characters: [{ id: 'c0001', name: '甲' }] }, '乙');
+    const merged = { ...one.data, characters: one.data.characters.filter((c) => c.id !== one.character.id) };
+    assert.equal(R.addCharacter(merged, '丙').character.id, 'c0003');
+    const file = require('../characters.json');
+    assert.ok(file.characters.every((c) => c.id <= file.lastId), 'characters.json 的 lastId 要是最大的編號');
+});
+
+test('羅馬數字：「海盜Ⅱ」和「海盜 II」是同一個名稱', () => {
+    const { poolKey } = require('../pools.js');
+    assert.equal(poolKey('海盜Ⅱ'), poolKey('海盜 II'));
+    assert.notEqual(poolKey('海盜Ⅱ'), poolKey('海盜Ⅲ'));
+});
