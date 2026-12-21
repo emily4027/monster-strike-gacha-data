@@ -126,7 +126,7 @@ FIREBASE_SERVICE_ACCOUNT='<金鑰 JSON>' node scraper/restore.js events --ref <c
 2. **允許開 PR**：**Settings → Actions → General → Workflow permissions**，勾選「**Allow GitHub Actions to create and approve pull requests**」，按 Save。
 3. 到 **Actions → 抓取轉蛋公告 → Run workflow** 手動執行一次，確認成功。
 
-GitHub 的排程常常會晚幾分鐘到幾十分鐘，不會剛好 12:00 整。
+GitHub 的排程會晚：2026-11～12 的紀錄中位數晚約 9 小時，不會剛好 12:00 整。最後一步會檢查是不是超過 10 天沒有新的轉蛋公告，是的話讓執行失敗（GitHub 會寄信），多半是官網版面改了。
 
 想先看看會新增什麼，不寫入任何地方：
 
@@ -264,7 +264,7 @@ node apply-pools.js pool-items.json pool-report.md   # 會改 pools.json，看�
 
 | 資料 | 位置 | 說明 |
 |------|------|------|
-| 活動清單 | Firestore `shared/events` | 所有人可讀，管理員可以在行事曆編輯（`common.js` 的 `saveEventEdit`）。讀不到時改讀抽卡統計的 `/monster-strike-toolbox/gacha/events.json` |
+| 活動清單 | Firestore `shared/events` | 所有人可讀，管理員可以在行事曆編輯（`common.js` 的 `saveEventEdit`）。讀不到時改讀每天的備份 `backup/firestore/events.json`，再退到抽卡統計的 `/monster-strike-toolbox/gacha/events.json` |
 | 抽卡紀錄（登入） | `artifacts/{appId}/users/{uid}/data/gacha_records` | 只讀。抽卡統計和果實分配有版本檢查的寫入規則，這裡**絕對不寫入** |
 | 抽卡紀錄（未登入） | localStorage `gachaRecords` | 抽卡統計的本機紀錄（同網域共用） |
 | 卡池 | 這個 repo 的 `pools.json` | 用 `cache: 'no-cache'` 讀，避免 GitHub Pages 快取 10 分鐘讀到舊版 |

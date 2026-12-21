@@ -22,6 +22,10 @@
             return { row, index, keys };
         });
         const byId = new Map(entries.map((entry) => [entry.row.id, entry]));
+        // 合併掉的編號也找得到現在那隻 (清單裡存的可能是合併前的編號)
+        Object.entries(roster?.replaced || {}).forEach(([from, to]) => {
+            if (!byId.has(from) && byId.has(to)) byId.set(from, byId.get(to));
+        });
 
         function exactMatches(name) {
             const base = pools.baseCharacterName(name);

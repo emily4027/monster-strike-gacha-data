@@ -6,7 +6,8 @@
 #   replace (歷史回補)：已經有開著的卡池 PR 時，從最新的 main 重做整個分支，PR 標題和說明換成這次的內容
 #   沒有開著的 PR：從 main 重新建立分支 (被關掉的 PR 裡的變動不會跑回來)
 #   三份檔 (pools.json、characters.json、elements.json) 都沒變動、但有需要手動處理的事：開一個 issue
-#   每天的爬蟲、沒有開著的 PR，且這次沒有新角色、新常駐名稱、需要確認的事：直接推到 main，不開 PR (2026-12-10 使用者決定)
+#   每天的爬蟲、沒有開著的 PR，且這次沒有新角色、新常駐名稱、需要確認的事：直接推到 main，不開 PR (2026-12-10 使用者決定)；
+#   推之前先跑卡池與名冊的測試，沒過就改開 PR
 # 需要環境變數 GH_TOKEN，以及 repo 設定「Allow GitHub Actions to create and approve pull requests」
 set -euo pipefail
 
@@ -67,6 +68,13 @@ fi
 
 git add pools.json characters.json elements.json
 git commit -m "卡池：依官網公告更新 ($TODAY)"
+
+# 直接合併等於直接上線：先用實際資料跑一次測試，沒過就改開 PR 給管理員看
+if [ -n "$CLEAN" ] && ! node --test tests/pools.test.js tests/roster.test.js; then
+  CLEAN=""
+  echo "::warning::卡池或名冊的測試沒過，不直接合併，改開 PR"
+  printf '\n### 測試沒過\n\n- 卡池或名冊的測試沒過，請不要直接 Merge，把這次 Actions 的紀錄貼給 Claude\n' >> "$REPORT"
+fi
 
 # 沒有新名字、沒有要確認的事：直接合併進 main (說明附在 commit 裡)；推不上去 (main 剛好有新 commit) 就照舊開 PR
 if [ -n "$CLEAN" ] && [ -z "$PR" ] && [ "$MODE" = "append" ] && node -e 'process.exit(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).autoMerge ? 0 : 1)' "$SUMMARY"; then

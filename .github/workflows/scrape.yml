@@ -155,6 +155,11 @@ jobs:
           git pull --rebase --autostash --quiet origin main
           git push
 
+      # 放最後：前面該寫的都寫完了，這步失敗只是要寄信通知
+      - name: 檢查是不是太久沒有新的轉蛋公告
+        if: ${{ !cancelled() }}
+        run: node scraper/check-stale.js
+
   backfill:
     if: ${{ inputs.backfill }}
     runs-on: ubuntu-latest

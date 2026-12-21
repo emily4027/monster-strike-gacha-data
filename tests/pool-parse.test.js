@@ -734,3 +734,123 @@ test('沒寫名稱的段落：原本的活動名稱和轉蛋名稱互相包含�
     assert.equal(X.splitArticleEvents({ event: '2027-01月 作品X 第2彈' }, data).length, 1);
     assert.deepEqual(X.splitArticleEvents({ event: '2027-01月 別的名稱' }, data).map((e) => e.event), ['2027-01月 作品X', '2027-01月 別的名稱']);
 });
+
+// 2026-12-20 公告的寫法：標題只寫「轉蛋活動」或連這四個字都沒有、名單有的在小標題有的在內文
+const XMAS_RERUNS = '<h1>12月22日起期間限定聖誕節轉蛋再現！</h1>'
+    + '<h2>「復刻！聖誕節 2016＆2017」轉蛋活動</h2><p>▼轉出機率超UP角色：<br>★6 傳遞愛情的聖誕公主 茱麗葉（若轉出，會以獸神化・改形態出現）<br>★6 化身聖夜演奏者的大樂聖 貝多芬（若轉出，會以獸神化・改形態出現）</p>'
+    + '<p>★6 絕世的聖誕女王 埃及豔后<br>（真獸神化）</p>'
+    + '<h2>「復刻！聖誕節 2019」</h2><p>▼轉出機率超UP角色：<br>・格林兄弟α</p><h5>★6 送達美夢的聖夜童話王 格林兄弟α（獸神化・改）</h5>'
+    + '<h2>「復刻！聖誕節 2020」轉蛋活動</h2><p>▼活動期間：<br>2026年12月24日 12:00〜12月26日 23:59</p><p>▼轉出機率超UP角色：<br>・亞倫杖α<br>・黑瀨火花α</p>'
+    + '<h5>★6 豪侈聖夜的聖杖 亞倫杖α（獸神化・改）</h5><h5>★6 白熱聖夜戰士 夢特方程式・狂飆α（獸神化・改）</h5>'
+    + '<h2>「復刻！聖誕節 2030」轉蛋活動！</h2><p>全新寫法的名單：甲α、乙α</p>'
+    + '<h2>「熱鬧捏飯糰！聖誕夜米喧囂」</h2><p>冒險復活</p>';
+
+test('一篇公告好幾個本家轉蛋：各算一場活動、各自的名單；讀不到名單的那個一定標出來', () => {
+    const data = X.extractPoolData(XMAS_RERUNS);
+    assert.deepEqual(data.limited.map((l) => [l.poolName, l.names, l.guessed]), [
+        ['復刻！聖誕節 2016＆2017', ['傳遞愛情的聖誕公主 茱麗葉', '化身聖夜演奏者的大樂聖 貝多芬'], []],
+        ['復刻！聖誕節 2019', ['格林兄弟α'], []],
+        ['復刻！聖誕節 2020', ['亞倫杖α', '黑瀨火花α'], []]
+    ]);
+    assert.deepEqual(data.unread, ['復刻！聖誕節 2030']);
+    const base = { event: '2026-12月 復刻！聖誕節 2016＆2017', date: '2026-12-22', endDate: '2026-12-25', tag: 'honke', source: 'u' };
+    const events = X.splitArticleEvents(base, data);
+    assert.deepEqual(events.map((e) => [e.event, e.date, e.endDate]), [
+        ['2026-12月 復刻！聖誕節 2016＆2017', '2026-12-22', '2026-12-25'],
+        ['2026-12月 復刻！聖誕節 2019', '2026-12-22', '2026-12-25'],
+        ['2026-12月 復刻！聖誕節 2020', '2026-12-24', '2026-12-26'],
+        ['2026-12月 復刻！聖誕節 2030', '2026-12-22', '2026-12-25']
+    ]);
+    const r = X.planPoolChanges({ pools: [] }, events.map((event) => ({ event, data })));
+    assert.deepEqual(r.changes.map((c) => [c.pool, c.chars.length]), [['復刻！聖誕節 2016＆2017', 2], ['復刻！聖誕節 2019', 1], ['復刻！聖誕節 2020', 2]]);
+    assert.deepEqual(r.flags.filter((f) => /讀不到/.test(f.message)).map((f) => f.event), ['2026-12月 復刻！聖誕節 2030']);
+    // 再跑一次不會重複
+    assert.equal(X.planPoolChanges(r.data, events.map((event) => ({ event, data }))).changes.length, 0);
+});
+
+test('新系列加復刻：沒寫名稱的「新登場角色介紹」是原本的活動，復刻另外算一場', () => {
+    const data = X.extractPoolData('<h3>新登場角色介紹！</h3><h5>★6 新來的 甲α（獸神化後）</h5><h3>「復刻！新娘 4」轉蛋活動現身！</h3><h5>★6 舊的 乙α（獸神化後）</h5>');
+    const events = X.splitArticleEvents({ event: '2027-06月 祝宴！新娘 6', date: '2027-06-01', tag: 'honke', source: 'u' }, data);
+    assert.deepEqual(events.map((e) => e.event), ['2027-06月 祝宴！新娘 6', '2027-06月 復刻！新娘 4']);
+    const r = X.planPoolChanges({ pools: [] }, events.map((event) => ({ event, data })));
+    assert.deepEqual(r.changes.map((c) => [c.pool, c.chars]), [['祝宴！新娘 6', ['甲α']], ['復刻！新娘 4', ['乙α']]]);
+    // 「轉蛋活動現身」後面接「新登場角色介紹」是同一個轉蛋，不拆也不標
+    const one = X.extractPoolData('<h3>「新娘 6」轉蛋活動現身！</h3><h4>新登場角色介紹！</h4><h5>★6 新來的 甲α（獸神化後）</h5>');
+    assert.deepEqual([one.limited.map((l) => l.names), one.unread, one.gachas.length], [[['甲α']], [], 1]);
+    // 公告的活動名稱對不上任何一段時不拆
+    const two = X.extractPoolData('<h3>「甲轉蛋」轉蛋活動</h3><h5>★6 甲α（獸神化後）</h5><h3>「乙轉蛋」轉蛋活動</h3><h5>★6 乙α（獸神化後）</h5>');
+    assert.equal(X.splitArticleEvents({ event: '2027-06月 夏日祭典', date: '2027-06-01', tag: 'honke' }, two).length, 1);
+});
+
+test('本家公告讀不到名單：標出來；這個月已經有卡池、免費轉蛋、回補的祭典不標', () => {
+    const plan = (pools, extra) => X.planPoolChanges({ pools }, [{ event: { event: '2026-12月 某祭', date: '2026-12-02', tag: 'honke', source: 's', ...extra }, data: X.extractPoolData('<p>換了寫法</p>') }]).flags.length;
+    const pool = (months) => [{ pool: '某祭', kind: 'limited', months, chars: ['甲'] }];
+    assert.equal(plan([]), 1);
+    assert.equal(plan(pool(['2026-11'])), 1);
+    assert.equal(plan(pool(['2026-11', '2026-12'])), 0);
+    assert.equal(plan([], { tag: 'free' }), 0);
+    assert.equal(plan([], { unlogged: true }), 0);
+});
+
+test('兩個復刻各有自己的 UP 名單 (沒有「・」)：用自己那段的，不拿開頭混著舉例的那串 (2023-12 聖誕節)', () => {
+    const section = (name, list) => `<h4>「${name}」轉蛋活動現身！</h4><p>▼出現機率超UP角色：<br>${list.map((x) => x[1]).join('<br>')}</p>`
+        + list.map(([title, base]) => `<h5>★6 ${title} ${base}<br>（獸神化後）</h5>`).join('');
+    const html = '<p>高人氣的角色「牛頓α」、「岡格尼爾α」、「神農α」等等再度登場</p>'
+        + section('復刻！怪物彈珠聖誕節 2021', [['聖誕聖女', '瑪爾大α'], ['聖夜仙帝', '神農α'], ['聖誕節偶像', '牛頓α']])
+        + section('復刻！怪物彈珠聖誕節 2019', [['冒險譚', '格林兄弟α'], ['神仙', '太公望α'], ['夜神槍', '岡格尼爾α']]);
+    assert.deepEqual(X.parseHeadingLists(html).map((l) => [l.names, l.guessed, l.ordered]), [
+        [['瑪爾大α', '神農α', '牛頓α'], [], undefined],
+        [['格林兄弟α', '太公望α', '岡格尼爾α'], [], undefined]
+    ]);
+});
+
+// 一篇公告 → 各場活動的卡池變動與提示
+const H = (text, level = 3) => `<h${level}>${text}</h${level}>`;
+const star6 = (name) => H(`★6 稱號 ${name}（獸神化後）`, 5);
+function planArticle(html, name, pools = [], extra = {}) {
+    const data = X.extractPoolData(html);
+    const event = { event: `2027-06月 ${name}`, date: '2027-06-01', endDate: '2027-06-05', tag: 'honke', source: 'u', ...extra };
+    const events = X.splitArticleEvents(event, data);
+    const r = X.planPoolChanges({ pools }, events.map((e) => ({ event: e, data })));
+    return { events: events.map((e) => [e.event.slice(9), e.endDate]), pools: r.changes.map((c) => [c.pool, c.chars]), flags: r.flags.map((f) => f.message).join('\n') };
+}
+const oldBride = { pool: '新娘', kind: 'limited', months: ['2021-06'], chars: ['舊乙α'] };
+
+test('新系列「新娘 7」同篇復刻「新娘」：各進各的卡池，復刻讀不到名單也不影響新系列', () => {
+    for (const first of [H('新登場角色介紹！'), H('「新娘 7」轉蛋活動')]) {
+        const r = planArticle(first + star6('七甲α') + H('「新娘」轉蛋活動') + star6('舊乙α'), '新娘 7', [oldBride]);
+        assert.deepEqual(r.events.map((e) => e[0]), ['新娘 7', '新娘']);
+        assert.deepEqual(r.pools[0], ['新娘 7', ['七甲α']]);
+        assert.ok(r.pools.slice(1).every(([pool]) => pool === '新娘'));
+    }
+    const r = planArticle(H('新登場角色介紹！') + star6('七甲α') + H('「新娘」轉蛋活動') + '<p>新寫法</p>', '新娘 7', [oldBride]);
+    assert.deepEqual(r.pools, [['新娘 7', ['七甲α']]]);
+    assert.match(r.flags, /讀不到這個轉蛋/);
+    assert.deepEqual(planArticle(H('新登場角色介紹！') + star6('七甲α'), '新娘 7', [oldBride]).pools, [['新娘 7', ['七甲α']]]);
+});
+
+test('同一篇有轉蛋沒處理到：標出來；特玉、冒險標題不算', () => {
+    const first = H('「甲祭」轉蛋活動') + star6('甲α');
+    for (const heading of ['「乙祭」轉蛋再現！', '復刻！「乙祭」轉蛋活動', '「乙祭」復刻轉蛋活動', '「乙祭」轉蛋活動舉辦中']) {
+        assert.match(planArticle(first + H(heading) + star6('乙α'), '甲祭').flags, /還提到「乙祭」轉蛋/, heading);
+    }
+    assert.match(planArticle(first + H('「乙祭」轉蛋活動') + '<p>新寫法</p>', '夏日祭典').flags, /還提到「乙祭」轉蛋/);
+    const r = planArticle(first + H('「降臨冒險」') + '<p>★6 掉落角色（獸神化形態）</p>' + H('消耗「特玉」轉蛋'), '甲祭');
+    assert.deepEqual(r.events.map((e) => e[0]), ['甲祭']);
+    assert.doesNotMatch(r.flags, /還提到/);
+});
+
+test('段落裡登入獎勵的期間不當成轉蛋期間；合作祭典內文的★6 不收進本家卡池', () => {
+    const r = planArticle(H('「甲祭」轉蛋活動') + star6('甲α') + H('「乙祭」轉蛋活動') + star6('乙α')
+        + H('登入獎勵', 4) + '<p>▼活動期間：<br>2027年7月1日 04:00〜7月9日 03:59</p>', '甲祭');
+    assert.deepEqual(r.events, [['甲祭', '2027-06-05'], ['乙祭', '2027-06-05']]);
+    const fest = { pool: '超獸神祭', kind: 'limited', months: ['2021-06'], chars: ['舊'] };
+    assert.deepEqual(planArticle(H('「作品X」轉蛋活動') + '<p>★6 作品角色（獸神化形態）</p>', '超獸神祭×作品X', [fest], { tag: 'collab' }).pools, [['超獸神祭', ['舊']]]);   // 沿用之前的名單
+});
+
+test('小標題的文字顏色讀成屬性 (2026-12 聖誕節)', () => {
+    const colored = (color, name) => `<h5><span style="color: ${color};">★6 稱號 ${name}</span><br><span style="color: rgb(153, 153, 153);">（獸神化後）</span></h5>`;
+    const { elementOf } = X.extractPoolData('<p>「厄莉絲α」、「莉莉涅薇α」跟「璐璐涅薇α」</p>' + H('新登場角色介紹！')
+        + colored('rgb(255, 0, 0)', '厄莉絲α') + colored('rgb(255, 153, 0)', '莉莉涅薇α') + colored('rgb(128, 0, 128)', '璐璐涅薇α') + star6('無色α'));
+    assert.deepEqual(elementOf, { 厄莉絲α: '火', 莉莉涅薇α: '光', 璐璐涅薇α: '闇' });
+});

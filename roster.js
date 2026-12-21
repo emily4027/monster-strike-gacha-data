@@ -11,7 +11,8 @@
 //         "poolAliases": { "卡池名稱": ["公告上的寫法"] },  // 選填：只在那個卡池才算這隻角色的寫法
 //         "forms": [{ "no": 1234, "name": "慈愛天使 瑪娜", "form": "獸神化", "tr": "..." }] }  // 選填：各形態與遊戲的圖鑑編號，依進化順序排
 //     ],
-//     "distinct": [["c0001", "c0002"]] }                 // 選填：名稱只差一個字、管理員確認是不同角色的兩隻
+//     "distinct": [["c0001", "c0002"]],                  // 選填：名稱只差一個字、管理員確認是不同角色的兩隻
+//     "replaced": { "c0003": "c0001" } }                  // 選填：合併掉的編號 → 併進去的編號 (「我的角色」存的舊編號靠它找到現在那隻)
 //   id：內部編號，編了就不改、不重複使用。pools.json 的 chars 寫的是這個編號。
 //   name：台版官網的寫法 (轉蛋抽到的那個形態)。名稱、別名、各形態的名稱都能找到這隻角色。
 //   forms 每項：no (圖鑑編號)、name (官方名稱)、form (階段)、tr (自己翻譯的形態全名，非台版官方寫法)；都是選填，可以只有階段。
@@ -251,6 +252,8 @@
         const distinct = data && Array.isArray(data.distinct) && data.distinct.length
             ? [`  "distinct": ${JSON.stringify(data.distinct)}`] : [];
         const lastId = data && ID_RE.test(data.lastId || '') ? [`  "lastId": ${JSON.stringify(data.lastId)},`] : [];
+        const replaced = Object.entries((data && data.replaced) || {}).sort(([a], [b]) => a.localeCompare(b));
+        if (replaced.length) lastId.push(`  "replaced": ${JSON.stringify(Object.fromEntries(replaced))},`);
         return ['{', `  "說明": ${JSON.stringify((data && data['說明']) || NOTE)},`, ...lastId, '  "characters": [',
             chars.map((c) => `    ${line(c)}`).join(',\n'), distinct.length ? '  ],' : '  ]', ...distinct, '}', ''].join('\n');
     }
@@ -762,6 +765,14 @@
             withheld: [...withheld.values()].filter((c) => !addOwners(display, c.name, data, resolved.merged).length), conflicts };
     }
 
+    // 舊編號對照加上這次合併的，一律指到最後那隻 (之前併到 B、這次 B 併到 C → 都指到 C)；最後那隻不在名冊的不留
+    function withReplaced(data, merged, characters) {
+        const all = { ...((data && data.replaced) || {}), ...merged };
+        const ids = new Set(characters.map((c) => c.id));
+        const rows = Object.keys(all).map((id) => [id, mergeTarget(all, id)]).filter(([id, to]) => !ids.has(id) && ids.has(to));
+        return rows.length ? { replaced: Object.fromEntries(rows) } : {};
+    }
+
     // characters.json 套上修改檔 → 網頁用的名冊
     //   回傳 { data, names: { 編號: 名稱 } (含被合併的編號，給 pools.js 的 readPools 用), conflicts: 還沒套用的衝突 }
     //   還沒有編號的新角色：id 是空字串、pending: true
@@ -777,7 +788,8 @@
         const distinct = [...new Set([...((data && data.distinct) || []).map(([a, b]) => pairKey(a, b)), ...edits.distinct])];
         const names = Object.fromEntries(characters.filter((c) => c.id).map((c) => [c.id, c.name]));
         Object.keys(merged).forEach((id) => { const to = mergeTarget(merged, id); if (names[to]) names[id] = names[to]; });
-        return { data: { ...data, characters, distinct: distinct.map((k) => k.split('|')) }, names, conflicts };
+        const { replaced, ...rest } = data || {};
+        return { data: { ...rest, ...withReplaced(data, merged, characters), characters, distinct: distinct.map((k) => k.split('|')) }, names, conflicts };
     }
 
     // 舊格式的衝突沒有可找回的舊值。用 null 記錄未知的底稿欄位，避免再次儲存後把缺值當成已確認的刪除。
@@ -1047,6 +1059,8 @@
         });
         if (applied.distinct.length) roster.distinct = applied.distinct.map(([a, b]) => [a, b].sort()).sort();
         else delete roster.distinct;
+        delete roster.replaced;
+        Object.assign(roster, withReplaced(data, resolved.merged, roster.characters));
         const problems = indexRoster(roster).problems;
         if (problems.length) throw new Error('套用管理員的修改後名冊有問題：\n' + problems.join('\n'));
 

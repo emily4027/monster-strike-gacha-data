@@ -17,7 +17,7 @@
 
 const { poolKey, readPools, matchingPools, poolsForEvent, eventMonth } = require('../pools.js');
 const { differsByOneCjk } = require('../js/catalog.js');
-const { matchKey } = require('./parse.js');
+const { matchKey, htmlToLines, findPeriod } = require('./parse.js');
 
 // ---- HTML 小工具 ----
 const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', '#39': "'" };
@@ -244,40 +244,96 @@ const parseLimitedLists = (html) => parseLimitedTables(html).limited;
 //   小標題：「★6 演技出色的婚禮之王 達太喵α（獸神化後）」→ 獸神化前的名稱「達太喵α」
 //   → [{ header, poolName, names, fulls: [各名稱的獸神化後全名], guessed: [推測的名稱], fromHeadings: true }]
 const NEW_CHARS_HEADING_RE = /新登場角色介紹/;
+const GACHA_LIST_HEADING_RE = /^「([^「」]+)」\s*轉蛋活動(?:現身|開幕|登場|開跑|\s*[！!]?$)/;
+const BARE_NAME_HEADING_RE = /^「([^「」]+)」$/;
 const EVOLVED_HEADING_RE = /^★6\s*(.+?)\s*[（(]\s*(?:獸神化後|獸神化・改|真獸神化)\s*[）)]$/;
-function parseHeadingLists(html) {
-    const text = plainText(html);
-    const quoted = new Set([...text.matchAll(/「([^「」]+)」/g)].map((m) => poolKey(m[1])));
-    const lists = [];
-    let current = null;
-    let level = 0;
-    for (const token of String(html).matchAll(/<h([1-6])\b[^>]*>([\s\S]*?)<\/h\1>/gi)) {
-        const depth = Number(token[1]);
-        const heading = plainText(token[2]);
-        const group = NEW_CHARS_HEADING_RE.test(heading) ? ['']
-            : heading.match(/^「([^「」]+)」\s*轉蛋活動(?:現身|開幕|登場|開跑)/);
-        if (group) {
-            current = { header: heading, poolName: (group[1] || '').trim(), names: [], guessed: [], fromHeadings: true };
-            level = depth;
-            lists.push(current);
-            continue;
-        }
-        if (!current) continue;
-        if (depth <= level) { current = null; continue; }
-        const m = heading.match(EVOLVED_HEADING_RE);
-        if (!m) continue;
-        const base = baseName(m[1], quoted);
-        current.names.push(base.name);
-        current.fulls = [...(current.fulls || []), m[1]];
-        current.evolved = [...(current.evolved || []), { full: m[1], verified: base.verified }];
-        if (!base.verified) current.guessed.push(base.name);
-    }
-    const runs = quotedRuns(text);
-    return lists.filter((l) => l.names.length > 0).map((l) => {
-        const { evolved, ...rest } = l;
-        return l.guessed.length ? matchByIntroOrder(rest, evolved, runs) : rest;
+// 內文的名單：「★6 傳遞愛情的聖誕公主 茱麗葉（若轉出，會以獸神化・改形態出現）」→ 名稱就是轉出來的特別造型
+const STAR6_LINE_RE = /^[・･\s]*★6\s*(.+?)\s*[（(][^（）()]*(?:形態|型態)[^（）()]*[）)]$/;
+
+// 公告切成轉蛋段落：[{ header, poolName, body (標題後面到段落結束的 HTML), explicit (標題有寫「轉蛋活動」) }]
+//   只寫「「X」」的標題：同一篇有別的「「Y」轉蛋活動」標題、而且下面有「UP角色」名單才當成段落
+//   (2026-12 聖誕節 2019 那段漏寫「轉蛋活動」；冒險等其他介紹不算)
+function headingSections(html) {
+    const tokens = [...String(html).matchAll(/<h([1-6])\b[^>]*>([\s\S]*?)<\/h\1>/gi)]
+        .map((t) => ({ depth: Number(t[1]), heading: plainText(t[2]), element: Object.values(cellElements(t[2]))[0] || '', start: t.index, end: t.index + t[0].length }));
+    const siblings = new Set(tokens.filter((t) => GACHA_LIST_HEADING_RE.test(t.heading)).map((t) => t.depth));
+    return tokens.flatMap((t, i) => {
+        const named = t.heading.match(GACHA_LIST_HEADING_RE);
+        const bare = named || !siblings.has(t.depth) ? null : t.heading.match(BARE_NAME_HEADING_RE);
+        if (!named && !bare && !NEW_CHARS_HEADING_RE.test(t.heading)) return [];
+        const isStart = (x) => NEW_CHARS_HEADING_RE.test(x.heading) || GACHA_LIST_HEADING_RE.test(x.heading);
+        const next = tokens.slice(i + 1).find((x) => x.depth <= t.depth || isStart(x));
+        const body = String(html).slice(t.end, next ? next.start : undefined);
+        if (bare && !/UP角色/.test(plainText(body))) return [];
+        return [{ header: t.heading, poolName: ((named || bare || [])[1] || '').trim(), explicit: !!named, body,
+            headings: tokens.filter((x) => x.start >= t.end && (!next || x.start < next.start)).map((x) => ({ text: x.heading, element: x.element })) }];
     });
 }
+
+// 「▼轉出機率超UP角色：」下面的「・名稱」(2023-12 沒有「・」)：獸神化前的名稱，順序和下面的小標題相同
+function rateUpNames(lines) {
+    const at = lines.findIndex((l) => /UP角色/.test(l));
+    if (at === -1) return [];
+    const names = [];
+    for (const line of lines.slice(at + 1)) {
+        const m = line.match(/^[・･]\s*([^（）()「」]+)$/) || line.match(/^([^（）()「」★▼＊※，。！：]{1,16})$/);
+        if (!m) break;
+        names.push(m[1].trim());
+    }
+    return names;
+}
+
+// 回傳 { lists: 讀到名單的段落, gachas: [{ name, period }] 各個轉蛋 (名稱空字串＝新登場角色介紹), unread: [標題寫「轉蛋活動」但讀不到名單的名稱] }
+function readHeadingSections(html) {
+    const text = plainText(html);
+    const quoted = new Set([...text.matchAll(/「([^「」]+)」/g)].map((m) => poolKey(m[1])));
+    const runs = quotedRuns(text);
+    const lists = [];
+    const gachas = [];
+    const unread = [];
+    const elementOf = {};   // 小標題的文字顏色就是屬性 (紅字「★6 點綴聖夜的冒失女神 厄莉絲α」= 火)
+    headingSections(html).forEach(({ header, poolName, explicit, body, headings }) => {
+        const lines = htmlToLines(body);
+        const list = { header, poolName, names: [], guessed: [], fromHeadings: true };
+        const evolved = [];
+        const up = rateUpNames(lines);
+        const known = new Set([...quoted, ...up.map(poolKey)]);
+        const elements = [];
+        headings.forEach(({ text: heading, element }) => {
+            const m = heading.match(EVOLVED_HEADING_RE);
+            if (!m) return;
+            const base = baseName(m[1], known);
+            list.names.push(base.name);
+            elements.push(element);
+            list.fulls = [...(list.fulls || []), m[1]];
+            evolved.push({ full: m[1], verified: base.verified });
+            if (!base.verified) list.guessed.push(base.name);
+        });
+        if (!list.names.length && poolName) {
+            list.names = [...new Set(lines.map((l) => l.match(STAR6_LINE_RE)).filter(Boolean).map((m) => m[1].trim()))];
+            if (list.names.length) { list.specials = [...list.names]; list.fromText = true; }
+        }
+        if (!list.names.length && !explicit) return;
+        const period = findPeriod(htmlToLines(body.split(/<h[1-6]\b/i)[0]));   // 只看第一個小標題之前，下面登入獎勵等的期間不算
+        gachas.push({ name: poolName, ...(period ? { period } : {}) });
+        if (!list.names.length) { unread.push(poolName); return; }
+        // 這段自己的 UP 名單優先；對不上才用內文的，內文那串常是幾個轉蛋混著舉例
+        const own = list.guessed.length && up.length ? matchByIntroOrder(list, evolved, [up]) : list;
+        // 這段有 UP 名單卻對不上時，也不拿內文的來猜，留著推測的名稱讓管理員確認
+        const final = own.guessed.length && !up.length ? matchByIntroOrder(own, evolved, runs) : own;
+        elements.forEach((e, i) => { if (e && !elementOf[final.names[i]]) elementOf[final.names[i]] = e; });
+        lists.push(final);
+    });
+    // 「「X」轉蛋活動現身」後面緊接「新登場角色介紹」：是同一個轉蛋，名單在後面那段
+    const same = new Set(gachas.filter((g, i) => unread.includes(g.name) && gachas[i + 1] && !gachas[i + 1].name).map((g) => g.name));
+    // 標題提到「X」和轉蛋、但不是認得的寫法 (「「X」轉蛋再現！」)：記在 unknown 讓管理員確認，不要無聲漏掉
+    const seen = new Set(gachas.map((g) => matchKey(g.name)));
+    const unknown = [...new Set([...String(html).matchAll(/<h([2-6])\b[^>]*>([\s\S]*?)<\/h\1>/gi)]
+        .map((m) => plainText(m[2]).match(/「([^「」]+)」\s*(?:復刻)?\s*轉蛋(?!券|連打)/)).filter(Boolean).map((m) => m[1].trim()))]
+        .filter((n) => n !== '特玉' && !seen.has(matchKey(n)));
+    return { lists, gachas: gachas.filter((g) => !same.has(g.name)), unread: unread.filter((n) => !same.has(n)), unknown, elementOf };
+}
+const parseHeadingLists = (html) => readHeadingSections(html).lists;
 
 // 內文裡一串並列的「」名稱：「三位新登場的角色「三途α」、「物干竿α」跟「機光院智世α」」→ [三途α, 物干竿α, 機光院智世α]
 function quotedRuns(text) {
@@ -415,7 +471,9 @@ function extractPoolData(html) {
     const tables = parseLimitedTables(html);
     const { elements, elementOf } = tables;
     // 沒有限定角色表的公告 (季節限定等新系列轉蛋) 才看小標題的名單
-    const limited = tables.limited.length > 0 ? tables.limited : withPeriodSections(parseHeadingLists(html), html, elementOf);
+    const sections = tables.limited.length > 0 ? { lists: tables.limited, gachas: [], unread: [], unknown: [], elementOf: {} } : readHeadingSections(html);
+    const limited = tables.limited.length > 0 ? tables.limited : withPeriodSections(sections.lists, html, elementOf);
+    Object.entries(sections.elementOf).forEach(([n, e]) => { if (!elementOf[n]) elementOf[n] = e; });
     const collab = parseCollabSections(html);
     // 合作角色表：★6（獸神化前）、★5 的屬性優先 (卡池收的是這些)；同名的★4 等舊版本放在 elementOfLow，
     // 只有屬性表還沒有這個名稱時才用。同一篇公告裡同名的以先出現的為準
@@ -425,7 +483,7 @@ function extractPoolData(html) {
         const target = isCollabRarity(r.rarity) ? elementOf : elementOfLow;
         if (!target[r.name]) target[r.name] = r.element;
     }));
-    return { limited, elements, elementOf, elementOfLow, collab };
+    return { limited, elements, elementOf, elementOfLow, collab, gachas: sections.gachas, unread: sections.unread, unknown: sections.unknown };
 }
 
 // 小標題的名單也看「介紹在轉蛋中登場的期間限定角色」段落：名稱沒有 α 的期間限定特別造型靠這段認出來 (記在 specials)
@@ -609,11 +667,47 @@ function separateGachas(collab) {
     return names.length >= 2 ? names : [];
 }
 
+// 小標題的轉蛋裡，哪幾個名稱是這場活動的 (names 裡的 '' 是沒寫名稱的「新登場角色介紹」)
+//   完全相同 → 只差「復刻」→ 有「新登場角色介紹」時活動就是它，回傳 [] (「怪物彈珠新娘 5」不是同篇復刻的「怪物彈珠新娘」)
+//   → 包含在活動名稱裡的，短名稱只出現在另一個長名稱裡時不算
+function ownGachas(eventName, names) {
+    const key = matchKey(eventName);
+    const bare = (n) => matchKey(n).replace(/復刻/g, '');
+    const named = [...new Set(names.filter(Boolean))];
+    const exact = named.filter((n) => matchKey(n) === key);
+    if (exact.length) return exact;
+    const same = named.filter((n) => bare(n) === bare(eventName));
+    if (same.length) return same;
+    if (names.includes('')) return [];
+    const inside = named.filter((n) => key.includes(matchKey(n)));
+    return inside.filter((n) => !onlyInside(key, matchKey(n), inside.map(matchKey).filter((k) => k !== matchKey(n) && k.includes(matchKey(n)))));
+}
+
+// 小標題的轉蛋段落分成幾場活動 ({ name, period })：公告的活動名稱要對得上其中一段，或剛好是沒寫名稱的「新登場角色介紹」；
+//   對不上時不拆 (整篇仍是一場活動，各段落照舊各自一個卡池)
+function separateHeadingGachas(eventName, poolData) {
+    const all = (poolData && poolData.gachas) || [];
+    const list = all.filter((g, i) => all.findIndex((x) => matchKey(x.name) === matchKey(g.name)) === i);
+    if (list.length < 2) return [];
+    const key = matchKey(eventName);
+    const unnamed = list.some((g) => !g.name);
+    const matches = ownGachas(eventName, list.map((g) => g.name)).length > 0 || (!unnamed && list.some((g) => matchKey(g.name).includes(key)));
+    return matches !== unnamed ? list : [];
+}
+
 // 公告解析出的一場活動 → 分開的轉蛋各一場 (名稱「年-月月 轉蛋名稱」，日期、標籤、來源相同)；不用拆時原樣回傳
 //   沒寫名稱的段落用公告原本的活動名稱 (只有一個、而且和其他轉蛋名稱不同時；否則不拆出來，卡池那邊會標出來)
+//   本家也一樣：小標題分成好幾個「「X」轉蛋活動」段落的 (2026-12 聖誕節復刻一次開 6 個) 各算一場；段落自己有寫期間時用它的
 function splitArticleEvents(event, poolData) {
-    const names = separateGachas(poolData && poolData.collab);
     const month = String(event.event).match(/^\d{4}-\d{2}月/);
+    const gachas = event.tag === 'collab' || !month ? [] : separateHeadingGachas(event.event, poolData);
+    if (gachas.length) {
+        return gachas.map(({ name, period }) => {
+            const own = { ...event, ...(period || {}) };
+            return { ...own, event: name ? `${own.date ? `${own.date.slice(0, 7)}月` : month[0]} ${name}` : event.event };
+        });
+    }
+    const names = separateGachas(poolData && poolData.collab);
     if (!names.length || !month) return [event];
     const named = names.filter(Boolean);
     const unnamed = names.length - named.length;
@@ -873,7 +967,7 @@ function planComboLimited(poolsData, item) {
     const flags = [];
     pools.forEach((pool) => {
         let tables = data.limited.filter((t) => t.poolName && poolKey(t.poolName) === poolKey(pool));
-        if (tables.length === 0 && pools.length === 1) tables = data.limited;
+        if (tables.length === 0 && pools.length === 1) tables = data.limited.filter((t) => !t.fromText);   // 內文列的★6 可能是合作角色
         const element = ELEMENT_OF_POOL[pool];
         const elementNames = element && data.elements ? data.elements[element] : null;
         const r = tables.length > 0 ? planLimitedList(current, event, pool, tables.flatMap((t) => t.names))
@@ -912,6 +1006,24 @@ function planHonke(poolsData, item, earlierFlags) {
         return names.length ? { ...list, names, specials: (list.specials || []).filter(keep), rateUp: list.rateUp.filter(keep) } : null;
     }).filter(Boolean);
     data = { ...data, limited };
+    const month = eventMonth(event.event);
+    const covers = (name) => poolsForEvent(readPools(poolsData), name).some((p) => p.months.includes(month));
+    const gachaNames = data.gachas && data.gachas.length ? data.gachas.map((g) => g.name) : data.limited.filter((l) => l.fromHeadings).map((l) => l.poolName);
+    const ownNames = new Set(ownGachas(event.event, gachaNames));
+    const quiet = event.unlogged || event.tag === 'free';
+    const unread = (data.unread || []).some((n) => ownNames.has(n));
+    if (item.data.limited.length === 0 || unread) {
+        // 讀不到名單一定要說 (公告換了寫法時才有人知道)；這個月已經有這場活動的卡池就不用
+        if (!covers(event.event) && !quiet) flag('公告裡讀不到這個轉蛋的角色名單（公告格式可能不同，或這個轉蛋沒有限定角色），卡池沒有更新，請確認');
+        return result(poolsData, null, flags);
+    }
+    if (!earlierFlags && !quiet) {
+        // 同一篇裡沒有任何一場活動會處理到的轉蛋 (已經拆開的各自會標)
+        const split = separateHeadingGachas(event.event, data).length > 0;
+        [...(split ? [] : data.unread || []), ...(data.unknown || [])]
+            .filter((n) => matchKey(n) !== matchKey(event.event) && !(month && covers(`${month}月 ${n}`)))
+            .forEach((n) => flag(`同一篇公告還提到「${n}」轉蛋，但讀不到它的角色名單（公告格式可能不同），請確認有沒有漏掉`));
+    }
     if (data.limited.length === 0) return result(poolsData, null, flags);
     if (!eventMonth(event.event)) {
         flag('活動名稱沒有年月，無法決定卡池版本，需要手動處理');
@@ -919,11 +1031,16 @@ function planHonke(poolsData, item, earlierFlags) {
     }
     // 一篇公告有好幾個各自獨立的轉蛋 (小標題的名單：聖誕節 2021、2020、2019 的復刻)、
     // 活動名稱點名其中的 (「復刻！怪物彈珠聖誕節 2021」)：只用點名的那幾個
-    const eventKey = poolKey(event.event);
-    const named = data.limited.filter((l) => l.fromHeadings && l.poolName && eventKey.includes(poolKey(l.poolName)));
+    const named = data.limited.filter((l) => l.fromHeadings && ownNames.has(l.poolName));
     const distinct = new Set(data.limited.map((l) => poolKey(l.poolName)).filter(Boolean));
-    if (named.length > 0 && distinct.size > new Set(named.map((l) => poolKey(l.poolName))).size) {
+    const own = named.length > 0 && data.limited.some((l) => !l.poolName);   // 另一場是「新登場角色介紹」
+    if (named.length > 0 && named.length < data.limited.length && (own || distinct.size > new Set(named.map((l) => poolKey(l.poolName))).size)) {
         return planHonke(poolsData, { event, data: { ...data, limited: named } }, flags);
+    }
+    // 其他段落已經拆成別場活動，這場是沒寫名稱的「新登場角色介紹」
+    if (named.length === 0 && separateHeadingGachas(event.event, data).some((g) => !g.name)) {
+        const unnamed = data.limited.filter((l) => !l.poolName);
+        if (unnamed.length && unnamed.length < data.limited.length) return planHonke(poolsData, { event, data: { ...data, limited: unnamed } }, flags);
     }
     // 小標題的名單 (新系列轉蛋)：只留限定角色，常駐的拿掉並標出來；整期都沒有限定角色就不建卡池
     if (data.limited.some((l) => l.fromHeadings)) {
@@ -982,6 +1099,9 @@ function planHonke(poolsData, item, earlierFlags) {
     const header = data.limited.map((l) => l.poolName).find(Boolean) || '';
     const byHeader = header ? parsed.find((p) => p.kind === 'limited' && poolKey(p.pool) === poolKey(header)) : null;
     let poolNames = [...new Set(matchingPools(parsed, event.event).filter((p) => p.kind === 'limited').map((p) => p.pool))];
+    // 新的一代 (「祝宴！怪物彈珠新娘 7」只對到最早的「祝宴！怪物彈珠新娘」)：名稱是卡池名稱加數字的，是另一個還沒建的卡池
+    const bareKey = poolKey(event.event.replace(/^\d{4}-\d{1,2}月\s*/, ''));
+    poolNames = poolNames.filter((n) => !(bareKey.startsWith(poolKey(n)) && /^\d+$/.test(bareKey.slice(poolKey(n).length))));
     if (poolNames.length > 1) {
         // 好幾個卡池都對到 (「怪物彈珠世代 2013＆2014＆2017」)：表頭寫的是哪個就用哪個，都不是時當成新的卡池
         // 都不是時，名稱是別的卡池名稱一部分的拿掉 (「祝宴！怪物彈珠新娘 5」也對到「祝宴！怪物彈珠新娘」→ 用 5)
@@ -1157,7 +1277,7 @@ function describePoolChanges({ changes, flags }) {
 
 module.exports = {
     splitNameCell, parseLimitedLists, parseLimitedTables, parseHeadingLists, pickSections, parseCollabSections, isStar6Base, isCollabRarity, extractPoolData,
-    separateGachas, splitArticleEvents,
+    separateGachas, separateHeadingGachas, splitArticleEvents,
     colorElement, cellElements, mergeElements,
     splitGlued, knownNames, cleanNames, planPoolChanges, formatPoolsJson, describePoolChanges
 };

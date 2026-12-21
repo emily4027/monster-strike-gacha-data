@@ -37,6 +37,15 @@ test('挑選角色：可用別名、形態、名冊編號或名稱修正搜尋',
     assert.deepEqual(picker.choices('c0002').map(({ id }) => id), ['c0002']);
 });
 
+test('挑選角色：存的是合併前的編號，也找得到現在那隻', () => {
+    const picker = createCharacterPicker(P, { ...roster, replaced: { c0009: 'c0002', c0008: 'c0777' } });
+    const old = { name: '舊紫苑', cid: 'c0009' };
+    assert.equal(picker.character(old).element, '闇');
+    assert.equal(picker.display(old, 'final'), '第二種形態');
+    assert.deepEqual(picker.unitInput('舊紫苑', 'keep', old), old);
+    assert.equal(picker.character({ name: '不見的', cid: 'c0008' }), undefined);
+});
+
 test('挑選角色：允許名冊外名稱與未收錄的同名版本，原名照顯示', () => {
     const picker = createCharacterPicker(P, roster);
     assert.deepEqual(picker.choices('名冊外角色'), []);

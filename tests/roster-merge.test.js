@@ -359,3 +359,16 @@ test('合併被擋住時不能再改被合併的角色，免得合併生效後�
         assert.deepEqual(R.foldEdits(now, { pools: [] }, next).data.characters, [{ id: 'c0001', name: '甲', aliases: ['丙', '乙'] }]);
     }
 });
+
+test('合併過的編號留下對照：寫回後、又併到別隻、還沒寫回時都指到現在那隻', () => {
+    const data = { characters: [{ id: 'c0001', name: '甲' }, { id: 'c0002', name: '乙' }, { id: 'c0003', name: '丙' }] };
+    const first = R.applyOp(data, null, { type: 'merge', from: 'c0003', into: 'c0002', as: 'alias' });
+    assert.deepEqual(R.applyEdits(data, first).data.replaced, { c0003: 'c0002' });
+    const folded = R.foldEdits(data, { pools: [] }, first).data;
+    assert.deepEqual(folded.replaced, { c0003: 'c0002' });
+    const saved = JSON.parse(R.formatRoster(folded));
+    assert.deepEqual(saved.replaced, { c0003: 'c0002' });
+    const second = R.applyOp(saved, null, { type: 'merge', from: 'c0002', into: 'c0001', as: 'alias' });
+    assert.deepEqual(R.foldEdits(saved, { pools: [] }, second).data.replaced, { c0002: 'c0001', c0003: 'c0001' });
+    assert.equal(R.foldEdits(data, { pools: [] }, null).data.replaced, undefined);
+});

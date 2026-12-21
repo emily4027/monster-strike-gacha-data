@@ -4,7 +4,8 @@
 const SITE = 'https://www.monster-strike.com.tw';
 
 // 標題或轉蛋名稱有這些字的公告不算轉蛋活動 (送給好友的轉蛋、集能量召喚之類)
-const EXCLUDE_KEYWORDS = ['禮物轉蛋', '轉蛋小龍'];
+// 「寶珠大增量祭」是賣寶珠的活動，不是轉蛋
+const EXCLUDE_KEYWORDS = ['禮物轉蛋', '轉蛋小龍', '寶珠大增量'];
 
 // ---- HTML → 純文字 ----
 const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', '#39': "'" };
@@ -221,6 +222,18 @@ function mergeEvents(existing, scrapedList) {
     return { events, added, updated, links };
 }
 
+// 清單裡的哪一場活動：先比名稱＋公告網址 (一篇公告可能有好幾場)，再退回只比網址
+function findEvent(events, { event, source }) {
+    return events.find((e) => e.source === source && e.event === event) || events.find((e) => e.source === source);
+}
+
+// 官網公告網址裡最新的日期距離今天幾天 (網址是 /news/YYYYMMDD_…)；一篇都沒有時回傳 null
+function daysSinceLatest(urls, today) {
+    const days = urls.map((u) => String(u).match(/\/news\/(\d{4})(\d{2})(\d{2})/)).filter(Boolean)
+        .map((m) => Date.UTC(m[1], m[2] - 1, m[3])).filter(Number.isFinite);
+    return days.length ? Math.floor((Date.parse(today) - Math.max(...days)) / 86400000) : null;
+}
+
 // 管理員貼了公告網址的活動：公告的結束日補進清單 (只補空的結束日，其他欄位不動)
 //   fills：[{ source, endDate }]；回傳 { events, filled: [活動] }
 function fillEndDates(existing, fills) {
@@ -238,5 +251,5 @@ function fillEndDates(existing, fills) {
 module.exports = {
     SITE, EXCLUDE_KEYWORDS,
     htmlToLines, parseNewsList, parsePeriod, findPeriod, findGachaName, guessTag, parseArticle,
-    matchKey, sameEvent, mergeEvents, fillEndDates
+    matchKey, sameEvent, mergeEvents, fillEndDates, findEvent, daysSinceLatest
 };

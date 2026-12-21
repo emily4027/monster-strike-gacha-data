@@ -190,3 +190,20 @@ test('合併：同篇拆出的活動先比完全相同的名稱 (清單只有短
     assert.deepEqual(r2.added.map((e) => e.event), [xx.event]);
     assert.equal(r2.events.find((e) => e.event === x.event).source, 'https://x/x');
 });
+
+test('同一篇公告兩場活動：依名稱對回自己那場，對不到名稱才只比網址', () => {
+    const events = [{ event: 'A×B', source: 'u' }, { event: 'B', source: 'u' }, { event: 'C', source: 'v' }];
+    assert.equal(P.findEvent(events, { event: 'B', source: 'u' }), events[1]);
+    assert.equal(P.findEvent(events, { event: '改名後', source: 'u' }), events[0]);
+    assert.equal(P.findEvent(events, { event: 'B', source: 'x' }), undefined);
+});
+
+test('最近一篇轉蛋公告距今幾天', () => {
+    const url = (d) => `https://www.monster-strike.com.tw/news/${d}_01.html`;
+    assert.equal(P.daysSinceLatest([url('20261201'), url('20261220'), 'https://x/tips'], '2026-12-31'), 11);
+    assert.equal(P.daysSinceLatest([], '2026-12-31'), null);
+});
+
+test('「寶珠大增量祭」是賣寶珠的活動，不算轉蛋', () => {
+    assert.equal(P.parseArticle(article('「寶珠大增量祭」登場', ['▼活動期間：', '2026年11月01日 04:00～12月01日 03:59']), 'u'), null);
+});

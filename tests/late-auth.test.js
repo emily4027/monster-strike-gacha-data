@@ -23,7 +23,7 @@ test('逾時後才載入：後面的讀取也當作沒登入，登入鈕維持�
 
 test('三頁的登入服務 module 都有 async', () => {
     for (const file of ['index.html', 'characters.html', 'owned.html']) {
-        assert.match(read(file), /<script type="module" src="js\/firebase\.js" async><\/script>/, file);
+        assert.match(read(file), /<script type="module" src="js\/firebase\.js(?:\?v=[\d.]+)?" async><\/script>/, file);
     }
 });
 

@@ -13,7 +13,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { SITE, parseNewsList, parseArticle, mergeEvents, fillEndDates } = require('./parse.js');
+const { SITE, parseNewsList, parseArticle, mergeEvents, fillEndDates, findEvent } = require('./parse.js');
 const { extractPoolData, splitArticleEvents } = require('./pool-parse.js');
 
 const NEWS_URL = `${SITE}/news/`;
@@ -132,12 +132,12 @@ function savePoolItems(scraped, events, linked = [], links = []) {
     if (index === -1 || !process.argv[index + 1]) return;
     const items = scraped.map((s) => {
         const link = links.find((l) => l.scraped === s);
-        const match = (link && link.event) || events.find((e) => e.source === s.source) || s;
+        const match = (link && link.event) || findEvent(events, s) || s;
         return { event: { event: match.event, date: match.date, tag: match.tag, source: s.source }, data: s.poolData };
     });
     const flags = [];
     linked.forEach((l) => {
-        const e = events.find((x) => x.source === l.event.source) || l.event;
+        const e = findEvent(events, l.event) || l.event;
         items.push({ event: { event: e.event, date: e.date, tag: e.tag, source: e.source }, data: l.poolData });
         if (l.poolData.limited.length === 0 && l.poolData.collab.length === 0) {
             flags.push({ event: e.event, source: e.source, message: '管理員貼上的公告裡找不到卡池的角色表，卡池沒有更新' });

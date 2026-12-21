@@ -22,7 +22,8 @@
     };
     if (!MS) console.warn('[SHARED] 共用檔 shared.js 沒載入，使用內建的路徑與連結');
     const EVENTS_DOC = PATHS.sharedEvents;                  // 活動清單 (所有人可讀)
-    const EVENTS_FALLBACK_URL = '/monster-strike-toolbox/gacha/events.json';   // 同網域，讀不到雲端時的備援
+    // 讀不到雲端時的備援：先用每天爬蟲存的備份，再退到抽卡統計附的舊清單 (同網域)
+    const EVENTS_FALLBACK_URLS = ['backup/firestore/events.json', '/monster-strike-toolbox/gacha/events.json'];
     const ROSTER_EDITS_DOC = PATHS.sharedRoster;            // 管理員對角色名冊的修改 (所有人可讀、管理員可寫；爬蟲每天寫回 characters.json)
     const NAME_FIXES_DOC = PATHS.sharedCharacters;          // 名稱修正 (所有人可讀、管理員可寫)
     const GACHA_LOCAL_KEY = 'gachaRecords';                 // 抽卡統計的本機紀錄 (同網域共用)
@@ -82,7 +83,7 @@
     // 讀取資料 (只讀)
     // =====================================================
 
-    // 活動清單：雲端優先，讀不到時用抽卡統計的 events.json
+    // 活動清單：雲端優先，讀不到時用每天的備份檔
     //   → { events: [...原始資料], source: 'cloud' | 'fallback' | '' }
     async function loadEvents() {
         try {
@@ -92,13 +93,16 @@
             if (Array.isArray(list) && list.length > 0) return { events: list, source: 'cloud' };
             throw new Error('雲端還沒有活動清單');
         } catch (e) {
-            console.warn('[EVENTS] 讀不到雲端活動清單，改用 events.json', e);
+            console.warn('[EVENTS] 讀不到雲端活動清單，改用備援清單', e);
         }
-        try {
-            const list = await fetchJson(EVENTS_FALLBACK_URL);
-            if (Array.isArray(list)) return { events: list, source: 'fallback' };
-        } catch (e) {
-            console.error('[EVENTS] 讀不到備援活動清單', e);
+        for (const url of EVENTS_FALLBACK_URLS) {
+            try {
+                const data = await fetchJson(url);
+                const list = Array.isArray(data) ? data : data.events;
+                if (Array.isArray(list) && list.length > 0) return { events: list, source: 'fallback' };
+            } catch (e) {
+                console.error('[EVENTS] 讀不到備援活動清單', url, e);
+            }
         }
         return { events: [], source: '' };
     }
