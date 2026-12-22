@@ -97,3 +97,19 @@ test('還原：讀取之後文件被改過、刪掉或新增就中止，不寫�
         assert.match(ops[0][1], /剛剛被改過/);
     }
 });
+
+test('給網頁讀的檔案：不放更新時間，內容沒變檔案就不變；文件不存在時是 null', () => {
+    const { formatLive } = require('../scraper/snapshot.js');
+    const at = (iso) => ({ toDate: () => new Date(iso) });
+    const a = formatLive({ events: [{ event: '甲', date: '2026-12-01' }], updatedAt: at('2026-12-01') });
+    assert.equal(a, formatLive({ updatedAt: at('2026-12-22'), events: [{ date: '2026-12-01', event: '甲' }] }));
+    assert.deepEqual(JSON.parse(a), { events: [{ date: '2026-12-01', event: '甲' }] });
+    assert.equal(JSON.parse(formatLive(undefined)), null);
+});
+
+test('發布在爬蟲與寫回名冊之後、切分支的卡池 PR 之前', () => {
+    const yml = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', '.github/workflows/scrape.yml'), 'utf8');
+    const at = ['備份 Firestore 共用資料', 'node scraper/scrape.js --pool-items', 'node scraper/fold-roster.js', 'snapshot.js --publish', '- name: 卡池 PR'].map((text) => yml.indexOf(text));
+    assert.ok(at.every((index) => index > 0));
+    assert.deepEqual(at, [...at].sort((a, b) => a - b));
+});

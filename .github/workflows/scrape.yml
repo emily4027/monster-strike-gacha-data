@@ -133,6 +133,25 @@ jobs:
           git pull --rebase --autostash --quiet origin main
           git push
 
+      # 給網頁讀的共用資料 (live/)：放在爬蟲和寫回名冊之後、切分支的卡池 PR 之前
+      - name: 發布共用資料給網頁
+        if: ${{ !cancelled() }}
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          node scraper/snapshot.js --publish
+          git add live
+          if git diff --staged --quiet; then
+            echo "共用資料沒有變動"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "發布：給網頁讀的共用資料 ($(TZ=Asia/Taipei date +%F))"
+          # 執行中有人手動 push 也不會失敗：先接上 main 最新的 commit 再推
+          git pull --rebase --autostash --quiet origin main
+          git push
+
       - name: 卡池 PR
         id: poolpr
         if: ${{ !cancelled() }}

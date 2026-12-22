@@ -656,35 +656,14 @@
 
         function cloudStore(uid, activeRevision, beforeTransaction) {
             const { doc, runTransaction } = root.firebaseFns;
-            const appId = root.envAppId || 'default-app-id';
-            const paths = root.MSShared?.PATHS;
-            const ref = (key) => {
-                const path = key === 'accounts' ? paths?.ownedAccounts?.(appId, uid) : paths?.ownedUnits?.(appId, uid, key);
-                return doc(root.db, ...(path || ['artifacts', appId, 'users', uid, 'owned_data',
-                    key === 'accounts' ? 'owned_accounts' : 'owned_units_' + key]));
-            };
             const checkAuth = () => {
                 if (activeRevision !== revision || root.firebaseAuth.currentUser?.uid !== uid) {
                     throw new Error('登入狀態已變更');
                 }
             };
-            const transact = (work) => runTransaction(root.db, async (transaction) => {
-                checkAuth();
-                const finish = await beforeTransaction?.(transaction);
-                const result = await work({
-                    async get(key) {
-                        const snapshot = await transaction.get(ref(key));
-                        checkAuth();
-                        return snapshot.exists() ? snapshot.data() : null;
-                    },
-                    set(key, value) {
-                        checkAuth();
-                        transaction.set(ref(key), value);
-                    }
-                });
-                checkAuth();
-                finish?.();
-                return result;
+            const transact = O.firestoreTransact({
+                db: root.db, doc, runTransaction, appId: root.envAppId || 'default-app-id', uid,
+                check: checkAuth, before: beforeTransaction
             });
             return O.createCloudStore({
                 localStore, storage, key: authKey(uid), uid, locks, transact,

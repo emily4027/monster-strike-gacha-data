@@ -290,6 +290,7 @@ async function openPage({
                 },
                 hasImported
             }),
+            firestoreTransact: () => () => {},
             createCloudStore: (options) => ({ importLocal: () => importLocal(options) })
         },
         CharacterPools: P,

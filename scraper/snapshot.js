@@ -5,6 +5,8 @@
 //   shared/characters 抽卡紀錄裡打錯的角色名稱修正 (角色頁管理員)
 //   shared/roster     角色頁編輯模式對名冊的修改 (寫回 characters.json 後會被清掉)
 //
+// 加 --publish 時改寫到 live/：爬蟲和寫回名冊「之後」的樣子，給網頁讀 (見工具箱 shared.js 的 loadSharedDoc)。
+//
 // 執行：FIREBASE_SERVICE_ACCOUNT='<金鑰 JSON>' node scraper/snapshot.js
 'use strict';
 
@@ -13,6 +15,7 @@ const path = require('path');
 
 const DOCS = ['events', 'characters', 'roster'];
 const BACKUP_DIR = path.join(__dirname, '..', 'backup', 'firestore');
+const LIVE_DIR = path.join(__dirname, '..', 'live');
 const TS_KEY = '__timestamp__';
 
 // Firestore 的值轉成可以存成 JSON 的樣子：時間 → {"__timestamp__": ISO 字串}；物件的欄位依名稱排序，每天的差異才看得清楚
@@ -36,6 +39,13 @@ function decode(value, toTimestamp) {
     return out;
 }
 
+// 給網頁讀的檔案：不縮排，也不放更新時間 (內容沒變檔案就不變，瀏覽器不用重新下載)
+function formatLive(data) {
+    if (data === undefined || data === null) return 'null\n';
+    const { updatedAt, ...rest } = encode(data);
+    return JSON.stringify(rest) + '\n';
+}
+
 // 文件不存在時存 null，還原時才分得出「本來就沒有」
 const format = (data) => JSON.stringify(data === undefined ? null : encode(data), null, 2) + '\n';
 
@@ -50,22 +60,26 @@ function summarize(data) {
     }).join('、');
 }
 
-async function main() {
+async function main({ publish = process.argv.includes('--publish') } = {}) {
+    const dir = publish ? LIVE_DIR : BACKUP_DIR;
     if (!process.env.FIREBASE_SERVICE_ACCOUNT) throw new Error('沒有設定 FIREBASE_SERVICE_ACCOUNT');
     const { initializeApp, cert } = require('firebase-admin/app');
     const { getFirestore } = require('firebase-admin/firestore');
     initializeApp({ credential: cert(JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT)) });
     const db = getFirestore();
-    fs.mkdirSync(BACKUP_DIR, { recursive: true });
+    fs.mkdirSync(dir, { recursive: true });
     for (const name of DOCS) {
         const snap = await db.collection('shared').doc(name).get();
-        const text = format(snap.exists ? snap.data() : null);
-        fs.writeFileSync(path.join(BACKUP_DIR, `${name}.json`), text);
-        console.log(`備份 shared/${name}：${summarize(JSON.parse(text))}`);
+        const data = snap.exists ? snap.data() : null;
+        // 活動清單突然變空的多半是出錯：不發布，網頁繼續用上一份
+        if (publish && name === 'events' && !data?.events?.length) throw new Error('雲端的活動清單是空的，先不發布');
+        const text = publish ? formatLive(data) : format(data);
+        fs.writeFileSync(path.join(dir, `${name}.json`), text);
+        console.log(`${publish ? '發布' : '備份'} shared/${name}：${summarize(JSON.parse(text))}`);
     }
 }
 
-module.exports = { DOCS, BACKUP_DIR, encode, decode, format, summarize };
+module.exports = { DOCS, BACKUP_DIR, LIVE_DIR, formatLive, encode, decode, format, summarize };
 
 if (require.main === module) {
     main().catch((error) => {

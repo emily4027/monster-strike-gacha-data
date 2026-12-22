@@ -83,13 +83,21 @@
     // 讀取資料 (只讀)
     // =====================================================
 
-    // 活動清單：雲端優先，讀不到時用每天的備份檔
+    // 公用資料：一般人讀每天發布的檔案 (live/)，管理員直接讀雲端，見工具箱 shared.js 的 loadSharedDoc
+    async function readShared(name, path) {
+        const readCloud = async () => {
+            if (!(await waitForFirebase())) throw new Error('Firebase SDK 沒有載入');
+            const snap = await fns().getDoc(docRef(...path));
+            return snap.exists() ? snap.data() : null;
+        };
+        return MS && MS.loadSharedDoc ? MS.loadSharedDoc(name, readCloud) : readCloud();
+    }
+
+    // 活動清單：發布的檔案或雲端，都讀不到時用每天的備份檔
     //   → { events: [...原始資料], source: 'cloud' | 'fallback' | '' }
     async function loadEvents() {
         try {
-            if (!(await waitForFirebase())) throw new Error('Firebase SDK 沒有載入');
-            const snap = await fns().getDoc(docRef(...EVENTS_DOC));
-            const list = snap.exists() ? snap.data().events : null;
+            const list = (await readShared('events', EVENTS_DOC))?.events;
             if (Array.isArray(list) && list.length > 0) return { events: list, source: 'cloud' };
             throw new Error('雲端還沒有活動清單');
         } catch (e) {
@@ -137,10 +145,7 @@
                 const base = await fetchJson(ROSTER_URL);
                 let edits = null;
                 try {
-                    if (await waitForFirebase()) {
-                        const snap = await fns().getDoc(docRef(...ROSTER_EDITS_DOC));
-                        edits = snap.exists() ? snap.data() : null;
-                    }
+                    edits = await readShared('roster', ROSTER_EDITS_DOC);
                 } catch (e) {
                     console.warn('[CLOUD] 讀不到管理員對名冊的修改，只用 characters.json', e);
                 }
@@ -241,9 +246,7 @@
     async function loadNameFixes() {
         const { readNameFixes } = root.CharacterPools;
         try {
-            if (!(await waitForFirebase())) return readNameFixes(null);
-            const snap = await fns().getDoc(docRef(...NAME_FIXES_DOC));
-            return readNameFixes(snap.exists() ? snap.data() : null);
+            return readNameFixes(await readShared('characters', NAME_FIXES_DOC));
         } catch (e) {
             console.warn('[CLOUD] 讀不到名稱修正', e);
             return readNameFixes(null);
@@ -285,6 +288,8 @@
         if (!user) return false;
         try {
             const snap = await fns().getDoc(docRef(...PATHS.admin(user.uid)));
+            // 這台裝置第一次確認是管理員：剛才讀的是發布的檔案，重新整理一次改讀雲端最新的
+            if (MS && MS.setLiveShared && MS.setLiveShared(snap.exists())) root.location.reload();
             return snap.exists();
         } catch (e) {
             return false;
