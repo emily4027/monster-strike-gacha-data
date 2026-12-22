@@ -43,6 +43,13 @@
       "tag": "honke"
     },
     {
+      "date": "2026-12-22",
+      "endDate": "2026-12-24",
+      "event": "2026-12月 STARLIGHT MIRAGE",
+      "source": "https://www.monster-strike.com.tw/news/20261221_01.html",
+      "tag": "honke"
+    },
+    {
       "date": "2026-12-20",
       "endDate": "2026-12-22",
       "event": "2026-12月 綠色幻想",
@@ -1246,6 +1253,6 @@
     }
   ],
   "updatedAt": {
-    "__timestamp__": "2026-12-21T20:43:30.894Z"
+    "__timestamp__": "2026-12-22T11:39:52.548Z"
   }
 }
