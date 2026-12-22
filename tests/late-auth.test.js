@@ -28,13 +28,13 @@ test('登入服務還在載入時按登入：先說明，好了自動繼續；�
         const ctx = {
             console: { warn() {}, error() {} }, CharacterPools: {}, Roster: {},
             MSShared: { PATHS: {}, waitFor: () => new Promise((resolve) => { ready = resolve; }), signInWithGoogle: async () => { opened++; return '被瀏覽器擋住了'; } },
-            document: { getElementById: (id) => (id === 'google-login-btn' ? login : id === 'cloudStatusText' ? label : { addEventListener() {} }), querySelector: () => null },
+            document: { getElementById: (id) => (id === 'google-login-btn' ? login : id === 'cloudStatusText' ? label : { addEventListener() {}, removeAttribute() {} }), querySelector: () => null },
         };
         vm.runInNewContext(read('js/common.js'), ctx);
         const auth = ctx.Shared.initAuth(() => {});
         const clicked = click();
         assert.match(label.textContent, /登入服務載入中/);
-        Object.assign(ctx, { firebaseAuth: { currentUser }, db: {}, firebaseFns: { onAuthStateChanged() {} } });
+        Object.assign(ctx, { firebaseAuth: { currentUser }, db: {}, firebaseFns: { onAuthStateChanged: (_, fn) => fn(null) } });
         ready(true);
         await Promise.all([auth, clicked]);
         assert.equal(opened, expected);

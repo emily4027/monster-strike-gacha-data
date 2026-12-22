@@ -13,7 +13,9 @@ name: 抓取轉蛋公告
 
 on:
   schedule:
-    - cron: '17 4,10,15 * * *'
+    - cron: '17 4 * * *'
+    - cron: '17 10 * * *'
+    - cron: '17 15 * * *'
   workflow_dispatch:
     inputs:
       backfill:
@@ -157,7 +159,8 @@ jobs:
 
       # 放最後：前面該寫的都寫完了，這步失敗只是要寄信通知
       - name: 檢查是不是太久沒有新的轉蛋公告
-        if: ${{ !cancelled() }}
+        # 一天只檢查一次 (和手動執行時)，不然同一件事一天會寄三封信
+        if: ${{ !cancelled() && (github.event_name != 'schedule' || github.event.schedule == '17 10 * * *') }}
         run: node scraper/check-stale.js
 
   backfill:

@@ -317,10 +317,13 @@
         const loginBtn = document.getElementById('google-login-btn');
         const INCOMPLETE = '頁面沒有載入完整，請重新整理後再試一次。';
         const loaded = waitForFirebase();
+        let reported;
+        const firstReport = new Promise((resolve) => { reported = resolve; });   // 第一次回報後才知道原本有沒有登入
         loginBtn.addEventListener('click', async () => {
             if (!firebaseLoaded()) {   // 登入服務還在載入：先說明，好了自動繼續
                 setStatus('saving', '登入服務載入中，好了會自動繼續…');
                 if (!(await loaded)) return;
+                await firstReport;
                 if (root.firebaseAuth.currentUser) return;   // 等到後發現本來就登入
             }
             const { GoogleAuthProvider, signInWithPopup } = fns();
@@ -337,6 +340,7 @@
         onAuthStateChanged(root.firebaseAuth, (user) => {
             renderAuthUI(user);
             onUser(user);
+            reported();
         });
         document.getElementById('logout-btn').addEventListener('click', async () => {
             if (!confirm('登出後，其他工具（抽卡統計、果實分配、羈絆場次）也會一起登出。確定要登出嗎？')) return;
