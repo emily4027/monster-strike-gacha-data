@@ -348,7 +348,7 @@ async function openPage({
 
 test('我的角色先顯示本機資料，收到未登入回報才標示未登入', async () => {
     const page = await openPage();
-    assert.ok(page.events.includes('存在這台裝置'));
+    assert.ok(page.events.includes('確認登入中…'));
     assert.ok(!page.events.includes('未登入・僅存本機'));
     await page.auth(null);
     assert.ok(page.events.includes('未登入・僅存本機'));

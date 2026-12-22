@@ -91,6 +91,25 @@ test('管理員編輯模式與普通查詢可以往返，預覽限本機', async
     assert.equal(get('summary').textContent, '5 種角色・共 6 隻');
 });
 
+test('編輯模式：不在任何卡池不算有狀況，排在真正要確認的後面，另有篩選', async () => {
+    const list = [
+        { id: 'c0001', name: '不在卡池', element: '火', kind: 'limited' },
+        { id: 'c0002', name: '正常角色', element: '水', kind: 'collab' },
+        { id: 'c0003', name: '沒有屬性又不在卡池', kind: 'period' },
+        { id: 'c0004', name: '爬蟲剛加的', element: '木', kind: 'collab', new: true }
+    ];
+    const { get } = await characters({ search: '?previewAdmin', local: [], shared: {
+        loadPools: async () => [], loadRoster: async () => ({ data: { characters: list } })
+    } });
+    get('edit-mode-btn').dispatch('click');
+    const names = () => get('catalog-list').querySelectorAll('.catalog-name').map((n) => n.textContent);
+    const filter = (value) => { get('issue-filter').value = value; get('issue-filter').dispatch('change'); return names(); };
+    assert.match(get('summary').textContent, /有狀況 2 隻$/);
+    assert.deepEqual(names(), ['爬蟲剛加的', '沒有屬性又不在卡池', '不在卡池', '正常角色']);
+    assert.deepEqual(filter('issues'), ['爬蟲剛加的', '沒有屬性又不在卡池']);
+    assert.deepEqual(filter('nopool'), ['沒有屬性又不在卡池', '不在卡池']);
+});
+
 test('保留動態卡池、圖鑑編號、形態、譯名、延遲展開與活動連結', async () => {
     const character = { name: '盧涅桑絲', id: 'c0218', no: 123, forms: [{ form: '獸神化', tr: '範例譯名', no: 124 }] };
     const { get } = await characters({ shared: {

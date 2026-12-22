@@ -159,16 +159,16 @@ document.addEventListener('DOMContentLoaded', () => {
             setRecords(S.readSignedOutRecords(), 'local');
             return;
         }
-        S.setStatus('saving', '正在讀取雲端紀錄…');
+        S.setStatus('saving', '正在讀取雲端…');
         try {
             const list = await S.readCloudRecords(user.uid);
             if (token !== loadToken) return;
-            S.setStatus('online', '雲端紀錄已載入');
+            S.setStatus('online', '已同步雲端');
             setRecords(list, 'cloud');
         } catch (e) {
             if (token !== loadToken) return;
             console.error('[CLOUD] 讀取抽卡紀錄失敗', e);
-            S.setStatus('error', '雲端讀取失敗・改讀本機');
+            S.setStatus('error', '讀不到雲端・改讀本機');
             setRecords(S.readLocalRecords(), 'cloud-error');
         }
     }
@@ -176,7 +176,7 @@ document.addEventListener('DOMContentLoaded', () => {
     async function initAuth() {
         const ok = await S.initAuth(onUserChanged);
         if (!ok) {
-            S.setStatus('error', '登入暫時無法使用');
+            S.setStatus('error', '登入服務沒有回應');
             setRecords(S.readLocalRecords(), 'local');
         }
     }
@@ -654,7 +654,9 @@ document.addEventListener('DOMContentLoaded', () => {
             recordNames: buildCatalog(records, { rename: fixedName, index: currentRosterIndex() })
                 .map((e) => e.name).filter((n) => !isOutsideRoster(n))
         });
-        const isIssue = (r) => r.issues.some((i) => i.type !== 'pending');
+        // 「不在任何卡池」多半是刻意補的角色，不算要確認的狀況；用自己的篩選看，排在真正要確認的後面
+        const isIssue = (r) => r.issues.some((i) => i.type !== 'pending' && i.type !== 'nopool');
+        rows.sort((a, b) => isIssue(b) - isIssue(a));
         const byFilter = !filter ? rows
             : filter === 'issues' ? rows.filter(isIssue)
             : filter === 'nodex' ? rows.filter((r) => !r.character.missing && !Roster.hasDexNumbers(r.character))

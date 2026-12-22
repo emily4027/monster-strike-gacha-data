@@ -69,7 +69,7 @@ test('活動視窗關閉時焦點跟著版面切換回同一活動', async () =>
 
 test('個人雲端失敗時不誤報同步或空紀錄，卡池空結果結束載入', async () => {
     const { get, document } = await calendar({ user, shared: { readCloudRecords: async () => { throw Error(); } } });
-    assert.equal(get('cloudStatusText').textContent, '雲端紀錄讀取失敗');
+    assert.equal(get('cloudStatusText').textContent, '讀不到雲端');
     assert.equal(get('records-source').textContent, '抽卡紀錄　讀取失敗・僅顯示活動');
     assertNoPullLabels(document);
     const trigger = get('month-list').querySelector('.month-list-item');
@@ -165,7 +165,7 @@ test('活動清單失敗時桌機與手機顯示錯誤，雲端空紀錄與登�
     assert.equal(get('month-list').textContent, get('calendar-empty').textContent);
     assert.equal(get('records-source').textContent, '抽卡紀錄　雲端・尚無紀錄');
     const offline = await calendar({ shared: { initAuth: async () => false } });
-    assert.equal(offline.get('cloudStatusText').textContent, '登入暫時無法使用');
+    assert.equal(offline.get('cloudStatusText').textContent, '登入服務沒有回應');
 });
 
 test('登入讀取中不顯示前一份抽數，登出後遲到的結果不取代本機狀態', async () => {

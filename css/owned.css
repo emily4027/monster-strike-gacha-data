@@ -183,6 +183,7 @@
     #unit-unlinked { width: 100%; }
     #unit-add .owned-row { display: grid; grid-template-columns: minmax(0, 1fr); }
     #unit-add button { justify-self: end; }
+    .owned-tile-name { -webkit-line-clamp: 5; }   /* 格子窄，兩行會截掉結尾的 X、α */
 }
 @media (max-width: 479.98px) { .owned-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 @media (max-width: 359.98px) { .owned-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }

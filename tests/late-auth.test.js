@@ -42,6 +42,25 @@ test('登入服務還在載入時按登入：先說明，好了自動繼續；�
     }
 });
 
+test('大頭照：沒有網址或載不到時都收起來，不留破圖', async () => {
+    const nodes = {}, node = (id) => (nodes[id] ||= { addEventListener() {}, removeAttribute(name) { delete this[name]; } });
+    let report;
+    const ctx = {
+        console: { warn() {}, error() {} }, CharacterPools: {}, Roster: {}, MSShared: { PATHS: {}, waitFor: async () => true },
+        document: { getElementById: node, querySelector: () => null },
+        firebaseAuth: {}, db: {}, firebaseFns: { onAuthStateChanged: (_, fn) => { report = fn; } },
+    };
+    vm.runInNewContext(read('js/common.js'), ctx);
+    await ctx.Shared.initAuth(() => {});
+    const avatar = node('user-avatar');
+    report({ uid: 'u', photoURL: null });
+    assert.deepEqual([avatar.hidden, avatar.src], [true, undefined]);
+    report({ uid: 'u', photoURL: 'https://example.com/a.png' });
+    assert.equal(avatar.hidden, false);
+    avatar.onerror();
+    assert.equal(avatar.hidden, true);
+});
+
 test('三頁的登入服務 module 都有 async', () => {
     for (const file of ['index.html', 'characters.html', 'owned.html']) {
         assert.match(read(file), /<script type="module" src="js\/firebase\.js(?:\?v=[\d.]+)?" async><\/script>/, file);

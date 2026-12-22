@@ -36,7 +36,7 @@ Object.keys(required).forEach((key, index) => {
             assert.equal(html.split(token + '"').length, 2, token);
         }
         assert.equal(html.match(/<h1\b/g).length, 1);
-        assert.ok(html.includes('<title>轉蛋資料庫－' + tabs[index][1] + '</title>'));
+        assert.ok(html.includes('<title>' + tabs[index][1] + '－轉蛋資料庫－怪物彈珠工具箱</title>'));
         assert.match(html, /id="howto-toggle"[^>]*hidden>[\s\S]*<header[\s\S]*<details class="ms-howto" id="howto">\s*<summary>怎麼用<\/summary>[\s\S]*<main/);
         const links = [...html.matchAll(/<a href="([^"]+)" class="page-tab([^"]*)"([^>]*)>.*?<\/i> ([^<]+)<\/a>/g)];
         assert.deepEqual(links.map(m => [m[1], m[4]]), tabs);
@@ -64,6 +64,12 @@ Object.keys(required).forEach((key, index) => {
             last = html.indexOf(file);
         }
     });
+});
+
+test('手機：提示訊息在畫面底部、我的角色名稱不只兩行', () => {
+    const phone = (css) => css.split('@media (max-width: 767.98px) {').slice(1).join('');
+    assert.match(phone(read('css/style.css')), /#toast-message \{ inset: auto 12px 16px;/);
+    assert.match(phone(read('css/owned.css')), /\.owned-tile-name \{ -webkit-line-clamp: 5; \}/);
 });
 
 test('排序值、名稱偏好與新增按鈕的停用範圍', () => {

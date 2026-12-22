@@ -89,7 +89,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const user = currentUser;
             recordsState = 'loading';
             recordsSource = '';
-            S.setStatus('saving', '正在讀取雲端紀錄…');
+            S.setStatus('saving', '正在讀取雲端…');
             render();
             try {
                 const result = await S.readCloudRecords(user.uid);
@@ -97,7 +97,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 records = result;
                 recordsSource = 'cloud';
                 recordsState = 'ready';
-                S.setStatus('online', '雲端紀錄已載入');
+                S.setStatus('online', '已同步雲端');
             } catch (error) {
                 if (user !== currentUser) return;
                 console.error('[RECORDS] 讀不到雲端抽卡紀錄', error);
@@ -105,7 +105,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 records = [];
                 recordsSource = '';
                 recordsState = 'error';
-                S.setStatus('error', '雲端紀錄讀取失敗');
+                S.setStatus('error', '讀不到雲端');
             }
         } else {
             records = S.readSignedOutRecords();
@@ -667,7 +667,7 @@ document.addEventListener('DOMContentLoaded', () => {
         });
         if (!ok) {
             firebaseUnavailable = true;
-            S.setStatus('error', '登入暫時無法使用');
+            S.setStatus('error', '登入服務沒有回應');
         }
     }
 

@@ -308,6 +308,7 @@
         $('user-display-name').textContent = user ? (user.displayName || '已登入') : '';
         $('user-display-name').title = $('user-display-name').textContent;
         const avatar = $('user-avatar');
+        avatar.onerror = () => { avatar.hidden = true; };   // 大頭照載不到時收起來，不留破圖
         if (user && user.photoURL) avatar.src = user.photoURL; else avatar.removeAttribute('src');
         avatar.hidden = !(user && user.photoURL);
     }
@@ -329,11 +330,11 @@
             const { GoogleAuthProvider, signInWithPopup } = fns();
             const failed = MS && MS.signInWithGoogle
                 ? await MS.signInWithGoogle({ auth: root.firebaseAuth, GoogleAuthProvider, signInWithPopup }) : INCOMPLETE;
-            if (failed) setStatus('offline', failed);
+            if (failed) setStatus('error', failed);
         });
         if (!(await loaded)) {
             loginBtn.disabled = true;
-            if (MS && MS.recoverLateLogin) MS.recoverLateLogin(firebaseLoaded, (text) => setStatus('offline', text));
+            if (MS && MS.recoverLateLogin) MS.recoverLateLogin(firebaseLoaded, (text) => setStatus('local', text));
             return false;
         }
         const { onAuthStateChanged, signOut } = fns();
@@ -347,10 +348,10 @@
             try {
                 const failed = MS && MS.signOutOfGoogle
                     ? await MS.signOutOfGoogle({ auth: root.firebaseAuth, signOut }) : await signOut(root.firebaseAuth);
-                if (failed) setStatus('offline', failed);
+                if (failed) setStatus('error', failed);
             } catch (e) {
                 console.error('[AUTH] 登出失敗', e);
-                setStatus('offline', '登出失敗，請重新整理後再試一次。');
+                setStatus('error', '登出失敗，請重新整理後再試一次。');
             }
         });
         return true;

@@ -614,7 +614,7 @@
                     if (cause instanceof O.LocalRosterFormatError) showLocalReadFailure();
                     const message = isOffline(cause) ? '沒有存到雲端：目前連不上網路。剛才填的內容還在，連線後再按一次就好。'
                         : '儲存失敗，請再試一次。' + errorDetail(cause);
-                    if (user) S.setStatus('offline', '剛才的修改沒有存到雲端');
+                    if (user) S.setStatus('error', '剛才的修改沒有存到雲端');
                     if (dialog && unitDialog.open) showUnitDialogError(message);
                     else if (!(cause instanceof O.LocalRosterFormatError)) showError(message);
                 }
@@ -706,7 +706,7 @@
         function showLocalReadFailure() {
             ready = false;
             retry.hidden = false;
-            S.setStatus('offline', '無法讀取這台裝置上的角色資料');
+            S.setStatus('error', '無法讀取這台裝置上的角色資料');
             showDamagedLocal();
         }
 
@@ -716,7 +716,7 @@
         }
 
         // 初次開頁先顯示本機資料，等登入服務回報後才標示未登入。
-        let localStatus = '存在這台裝置';
+        let localStatus = '確認登入中…';
         async function openFor(nextUser) {
             if (unitDialog.open) unitDialog.close();
             if (filterDialog.open) filterDialog.close();
@@ -748,7 +748,7 @@
                 renderChoices();
                 render();
             }
-            S.setStatus(user ? 'saving' : 'local', user ? '正在讀取雲端角色資料…' : localStatus);
+            S.setStatus(user ? 'saving' : 'local', user ? '正在讀取雲端…' : localStatus);
             try {
                 const nextStore = user ? cloudStore(user.uid, activeRevision) : localStore;
                 const loaded = user ? await nextStore.importLocal() : nextStore.read();
@@ -765,7 +765,7 @@
                     showLocalReadFailure();
                 } else {
                     retry.hidden = false;
-                    S.setStatus('offline', user ? '無法讀取雲端角色資料' : '無法讀取這台裝置上的角色資料');
+                    S.setStatus('error', user ? '讀不到雲端' : '無法讀取這台裝置上的角色資料');
                     showError('讀取或同步我的角色失敗。' + errorDetail(cause));
                 }
             } finally {
@@ -1011,7 +1011,7 @@
         }).then((available) => {
             if (available) root.setTimeout?.(unlock, 10000);
             else unlock();
-            if (!available && ready) S.setStatus('error', '存在這台裝置（登入暫時無法使用）');
+            if (!available && ready) S.setStatus('error', '登入服務沒有回應・僅存本機');
         });
         Promise.allSettled([S.loadRoster(), S.loadNameFixes()]).then(([roster, fixes]) => {
             nameFixes = fixes.value;
