@@ -9,8 +9,8 @@
     <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;600;700&display=swap" rel="stylesheet">
     <script>(function () { try { var t = localStorage.getItem('ms.shared.theme'); if (t === 'light' || t === 'dark') document.documentElement.setAttribute('data-theme', t); } catch (e) {} })();</script>
     <link rel="stylesheet" href="/monster-strike-toolbox/theme.css?v=1.23.1">
-    <link rel="stylesheet" href="css/style.css?v=1.27.2">
-    <link rel="stylesheet" href="css/owned.css?v=1.27.2">
+    <link rel="stylesheet" href="css/style.css?v=1.28.0">
+    <link rel="stylesheet" href="css/owned.css?v=1.28.0">
 </head>
 <body class="ms-page ms-compact gacha-data">
     <div class="container main-container ms-shell">
@@ -242,6 +242,17 @@
                     </div>
                 </section>
             </dialog>
+            <dialog id="account-draws-dialog" class="section-card owned-dialog" aria-labelledby="account-draws-title" aria-describedby="account-draws-message">
+                <h3 id="account-draws-title">抽卡紀錄也一起改名？</h3>
+                <p id="account-draws-message"></p>
+                <section>
+                    <div class="owned-actions">
+                        <button type="button" id="account-draws-sync" class="ms-btn ms-btn-primary">抽卡紀錄也一起改（建議）</button>
+                        <button type="button" id="account-draws-owned" class="ms-btn">只改我的角色</button>
+                        <button type="button" id="account-draws-cancel" class="ms-btn ms-btn-ghost">取消</button>
+                    </div>
+                </section>
+            </dialog>
         </main>
 
         <footer class="site-footer ms-footer">
@@ -256,14 +267,14 @@
     </div>
 
     <!-- async：登入服務連線慢時不要拖住整頁 -->
-    <script type="module" src="js/firebase.js?v=1.27.2" async></script>
-    <script src="pools.js?v=1.27.2" defer></script>
-    <script src="roster.js?v=1.27.2" defer></script>
+    <script type="module" src="js/firebase.js?v=1.28.0" async></script>
+    <script src="pools.js?v=1.28.0" defer></script>
+    <script src="roster.js?v=1.28.0" defer></script>
     <script src="/monster-strike-toolbox/shared/shared.js?v=1.21.0" defer></script>
     <script src="/monster-strike-toolbox/shared/owned.js?v=1.21.0" defer></script>
     <script src="/monster-strike-toolbox/gacha/notes.js?v=1.22.0" defer></script>
-    <script src="js/common.js?v=1.27.2" defer></script>
-    <script src="js/owned-view.js?v=1.27.2" defer></script>
-    <script src="js/owned-page.js?v=1.27.2" defer></script>
+    <script src="js/common.js?v=1.28.0" defer></script>
+    <script src="js/owned-view.js?v=1.28.0" defer></script>
+    <script src="js/owned-page.js?v=1.28.0" defer></script>
 </body>
 </html>

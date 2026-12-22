@@ -2,7 +2,7 @@
 // 三個頁面 (行事曆、抽到的角色、我的角色) 共用的程式：window.Shared
 //   - 建立元素、localStorage
 //   - 讀取資料：活動清單、抽卡紀錄、卡池、屬性、名稱修正
-//   - 管理員的寫入：名稱修正 (saveNameFix)、編輯活動 (saveEventEdit)；抽卡紀錄只有「我的角色」改名時會一起改
+//   - 管理員的寫入：名稱修正 (saveNameFix)、編輯活動 (saveEventEdit)；抽卡紀錄只有「我的角色」改角色名、改帳號名時會一起改
 //   - 登入 / 登出、管理員判斷、雲端狀態
 //   - 頂列工具箱選單
 // 需要先載入 firebase.js (module) 和 pools.js。

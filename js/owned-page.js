@@ -2,7 +2,7 @@
     'use strict';
 
     const DRAW_RECORDS_KEY = 'gachaRecords';
-    const DRAW_UNSYNCED_KEY = 'unsynced';
+    const DRAW_UNSYNCED_KEY = 'ms.gacha.unsynced';   // 和抽卡統計 (gacha/storage.js) 同一個鍵
     const ownedErrorLabels = new Map([
         ['名冊編號無效', '角色資料庫編號無效'],
         ['本機清單格式錯誤', '這台裝置上的角色資料格式錯誤'],
@@ -146,6 +146,46 @@
         return next;
     }
 
+    // 帳號改名時，抽卡紀錄裡對應的是哪個帳號名：同名的優先，沒有同名就看是不是只對應一個；對應好幾個就不猜
+    function accountDrawRename(data, account, name, records) {
+        const from = account.gachaNames.includes(account.name) ? account.name
+            : account.gachaNames.length === 1 ? account.gachaNames[0] : null;
+        if (from === null || from === name) return null;
+        const count = records.filter((row) => row?.account === from).length;
+        if (!count) return null;
+        // 不能一起改的原因：混在一起就分不回來，或會改到別的帳號
+        const others = data.accounts.filter((other) => other.id !== account.id);
+        const blocked = records.some((row) => row?.account === name)
+            ? '抽卡紀錄裡已經有「' + name + '」，一起改會和「' + from + '」的 ' + count + ' 筆混在一起、分不回來，所以只能改我的角色。'
+            : others.some((other) => other.gachaNames.includes(name))
+                ? '「' + name + '」已經是另一個帳號在抽卡紀錄裡的名字（可能在帳號垃圾桶），所以只能改我的角色。'
+                : others.some((other) => other.state === 'owned' && other.gachaNames.includes(from))
+                    ? '抽卡紀錄的「' + from + '」也對應到另一個帳號，一起改會影響它，所以只能改我的角色。' : '';
+        return { from, count, blocked };
+    }
+
+    function renameDrawAccount(records, from, name) {
+        if (!Array.isArray(records)) throw new Error('抽卡紀錄格式錯誤。');
+        if (records.some((row) => row?.account === name)) throw new Error('抽卡紀錄裡已經有「' + name + '」，沒有修改。');
+        if (!records.some((row) => row?.account === from)) return records;
+        return records.map((row) => row?.account === from ? { ...row, account: name } : row);
+    }
+
+    // 帳號名稱和抽卡帳號的對應一起換 (對應不換的話，抽卡統計會認不得新名字)
+    function renameAccountAndDraws(O, data, accountId, name, from, now) {
+        const account = data.accounts.find((row) => row.id === accountId && row.state === 'owned');
+        if (!account || !account.gachaNames.includes(from)) throw new Error('帳號資料已變更，請重新操作。');
+        if (data.accounts.some((row) => row.id !== accountId && row.gachaNames.includes(name))) {
+            throw new Error('「' + name + '」已經是另一個帳號在抽卡紀錄裡的名字，沒有修改。');
+        }
+        if (data.accounts.some((row) => row.id !== accountId && row.state === 'owned' && row.gachaNames.includes(from))) {
+            throw new Error('抽卡紀錄的「' + from + '」也對應到另一個帳號，沒有修改。');
+        }
+        const next = O.renameAccount(data, accountId, name, now);
+        return { ...next, accounts: next.accounts.map((row) => row.gachaNames.includes(from)
+            ? { ...row, gachaNames: [...new Set(row.gachaNames.map((value) => value === from ? name : value))], updatedAt: now } : row) };
+    }
+
     function localStorageWithDrawRename(storage, rewriteDraw) {
         return {
             getItem: (key) => storage.getItem(key),
@@ -200,7 +240,7 @@
     if (typeof module !== 'undefined' && module.exports) {
         module.exports = {
             createCharacterPicker, linkCandidates, linkOwnedUnit, needsDrawRename, editOwnedUnit, renameDrawRecord,
-            localStorageWithDrawRename, prepareCloudDrawRename
+            localStorageWithDrawRename, prepareCloudDrawRename, accountDrawRename, renameDrawAccount, renameAccountAndDraws
         };
         return;
     }
@@ -237,6 +277,7 @@
         const editForm = $('unit-edit');
         const drawChoices = $('unit-draw-choices');
         const useRosterName = $('unit-roster-name');
+        const accountDraws = $('account-draws-dialog');
 
         function showError(message) {
             error.textContent = message;
@@ -698,6 +739,7 @@
         let localStatus = '確認登入中…';
         async function openFor(nextUser) {
             if (unitDialog.open) unitDialog.close();
+            if (accountDraws.open) accountDraws.close();
             if (filterDialog.open) filterDialog.close();
             const sequence = ++openSequence;
             if (pendingSave) {
@@ -805,13 +847,91 @@
                 showSuccess('已新增帳號 ' + name.trim());
             });
         });
-        submit('account-rename', () => {
-            const name = accountName.value;
-            save((base, now) => O.renameAccount(base, accountId, name, now), () => {
+        let accountRename;   // 等使用者選要不要連抽卡紀錄一起改：{ id, name }
+
+        // 讀抽卡紀錄看有幾筆要跟著改。讀不到就丟出錯誤：不能當成沒有紀錄而只改一半
+        async function readDraws() {
+            const activeRevision = revision;
+            setBusy(true);
+            showError('');
+            try {
+                const records = user ? await S.readCloudRecords(user.uid) : S.readSignedOutRecords();
+                return activeRevision === revision ? records : null;
+            } catch (cause) {
+                if (activeRevision !== revision) return null;
+                showError(isOffline(cause) ? '還沒改名：目前連不上網路，連線後再按一次就好。'
+                    : '還沒改名：讀不到抽卡紀錄，請再試一次。' + errorDetail(cause));
+                return null;
+            } finally {
+                if (activeRevision === revision) {
+                    setBusy(false);
+                    if (needsRefresh) refresh();
+                }
+            }
+        }
+
+        function hasUnsyncedDraws() {
+            try {
+                return !!user && storage.getItem(DRAW_UNSYNCED_KEY) === '1' && storage.getItem('ms.gacha.last_uid') === user.uid;
+            } catch { return false; }
+        }
+
+        function renameAccountOnly(id, name) {
+            save((base, now) => O.renameAccount(base, id, name, now), () => {
                 accountName.defaultValue = name;
                 showSuccess('已儲存帳號名稱');
             });
+        }
+
+        submit('account-rename', async () => {
+            if (busy || !ready) return;
+            const id = accountId;
+            const name = accountName.value.trim();
+            const account = data.accounts.find((row) => row.id === id);
+            if (!name || !account?.gachaNames.length) return renameAccountOnly(id, accountName.value);
+            const records = await readDraws();
+            if (!records) return;
+            const found = accountDrawRename(data, account, name, records);
+            if (!found) return renameAccountOnly(id, name);
+            const { from, count } = found;
+            // 這台有還沒上傳的抽卡修改：雲端改完名，那幾筆傳上去還是舊名字
+            const blocked = found.blocked || (hasUnsyncedDraws()
+                ? '這台的抽卡統計還有沒上傳的修改，現在一起改會漏掉。請先開抽卡統計，等它同步完再回來改名。' : '');
+            accountRename = { id, name };
+            $('account-draws-message').textContent = blocked
+                || '抽卡紀錄有 ' + count + ' 筆的帳號是「' + from + '」，要一起改成「' + name + '」嗎？改之前會先下載一份備份。';
+            $('account-draws-sync').hidden = !!blocked;
+            accountDraws.showModal();
         });
+        $('account-draws-sync').addEventListener('click', async () => {
+            accountDraws.close();
+            const { id, name } = accountRename;
+            // 重讀一次：視窗開著時別台可能又記了，備份要包含那些
+            const records = await readDraws();
+            if (!records || !ready) return;
+            const account = data.accounts.find((row) => row.id === id);
+            const found = account && accountDrawRename(data, account, name, records);
+            if (!found || found.blocked || hasUnsyncedDraws()) {
+                showError('還沒改名：' + (found?.blocked || '資料剛剛有變動，請再按一次「改名」。'));
+                return;
+            }
+            const { from, count } = found;
+            downloadJson(JSON.stringify(records, null, 2), 'gacha_改帳號名前_');
+            const activeRevision = revision;
+            let saved = false;
+            await save((base, now) => renameAccountAndDraws(O, base, id, name, from, now), () => {
+                saved = true;
+                accountName.defaultValue = name;
+                showSuccess('已改名，抽卡紀錄 ' + count + ' 筆也一起改了');
+            }, { update: true, rewriteDraw: (rows) => renameDrawAccount(rows, from, name) });
+            // 沒存成多半是別處剛改過：換成最新的，再按一次才會照新的情況判斷
+            if (!saved && activeRevision === revision) refresh();
+        });
+        $('account-draws-owned').addEventListener('click', () => {
+            accountDraws.close();
+            renameAccountOnly(accountRename.id, accountRename.name);
+        });
+        $('account-draws-cancel').addEventListener('click', () => accountDraws.close());
         accountSelect.addEventListener('change', () => {
             accountId = accountSelect.value;
             render();

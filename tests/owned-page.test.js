@@ -5,7 +5,7 @@ const vm = require('node:vm');
 const P = require('../pools.js');
 const {
     createCharacterPicker, linkCandidates, linkOwnedUnit, needsDrawRename, editOwnedUnit, renameDrawRecord,
-    localStorageWithDrawRename, prepareCloudDrawRename
+    localStorageWithDrawRename, prepareCloudDrawRename, accountDrawRename, renameDrawAccount, renameAccountAndDraws
 } = require('../js/owned-page.js');
 
 const roster = {
@@ -61,6 +61,9 @@ const sourced = { ...unit, name: '來源', from: source, cid: 'c0001' };
 const ownedData = (row) => ({ accounts: [{ id: 'a_1', state: 'owned' }], units: { a_1: [row] } });
 // 模擬 MSOwned.renameUnit 的公開介面，讓本專案可獨立跑測試。
 const ownedApi = {
+    // 和工具箱 shared/owned.js 相同 (另一個 repo，這裡不直接引用)
+    renameAccount: (data, id, name, now) => ({ ...data, accounts: data.accounts.map((row) =>
+        row.id === id ? { ...row, name: name.trim(), updatedAt: now } : row) }),
     renameUnit(data, accountId, id, { name, cid, now, fromName, fromK }) {
         const units = data.units[accountId].map((row) => row.id === id ? {
             ...row, name, cid, updatedAt: now,
@@ -161,15 +164,15 @@ test('本機同步先寫抽卡紀錄，標記未同步並保留同步基準', ()
     const values = { gachaRecords: JSON.stringify(records), 'sync_base.uid': 'base', 'sync_stamp.uid': 'stamp' };
     const order = [];
     localStorageWithDrawRename(drawStorage(values, (key) => order.push(key)), rewriteDraw).setItem('owned', 'new');
-    assert.deepEqual(order, ['gachaRecords', 'unsynced', 'owned']);
+    assert.deepEqual(order, ['gachaRecords', 'ms.gacha.unsynced', 'owned']);
     assert.deepEqual(JSON.parse(values.gachaRecords), rewriteDraw(records));
-    assert.equal(values.unsynced, '1');
+    assert.equal(values['ms.gacha.unsynced'], '1');
     assert.equal(values['sync_base.uid'], 'base');
     assert.equal(values['sync_stamp.uid'], 'stamp');
 });
 
 test('本機同步失敗會還原抽卡紀錄與未同步標記，也會擋下損毀紀錄', () => {
-    const values = { gachaRecords: JSON.stringify(records), unsynced: '0', owned: 'old' };
+    const values = { gachaRecords: JSON.stringify(records), 'ms.gacha.unsynced': '0', owned: 'old' };
     const before = { ...values };
     const store = localStorageWithDrawRename(drawStorage(values, (key) => {
         if (key === 'owned') throw new Error('空間不足');
@@ -182,14 +185,14 @@ test('本機同步失敗會還原抽卡紀錄與未同步標記，也會擋下�
 });
 
 test('本機同步發現其他分頁已改寫抽卡紀錄時，保留兩邊原有資料', () => {
-    const values = { gachaRecords: JSON.stringify(records), unsynced: '0', owned: 'old' };
+    const values = { gachaRecords: JSON.stringify(records), 'ms.gacha.unsynced': '0', owned: 'old' };
     const concurrent = JSON.stringify([...records, { id: 89, notes: '另一分頁新增' }]);
     const store = localStorageWithDrawRename(drawStorage(values), (rows) => {
         values.gachaRecords = concurrent;
         return rewriteDraw(rows);
     });
     assert.throws(() => store.setItem('owned', 'new'), /其他分頁變更/);
-    assert.deepEqual(values, { gachaRecords: concurrent, unsynced: '0', owned: 'old' });
+    assert.deepEqual(values, { gachaRecords: concurrent, 'ms.gacha.unsynced': '0', owned: 'old' });
 });
 
 test('雲端在交易讀取階段準備改名，提交時遞增版本並合併文件欄位', async () => {
@@ -220,7 +223,7 @@ const rosterData = () => ({ accounts: [], units: {} });
 
 async function openPage({
     read = rosterData, save, update, importLocal = rosterData, hasImported = () => false,
-    loadRoster = async () => ({ data: roster }), notes, localStorage = drawStorage({}), mutations
+    loadRoster = async () => ({ data: roster }), notes, localStorage = drawStorage({}), mutations, draws = () => []
 } = {}) {
     const downloads = [];
     const events = [];
@@ -303,7 +306,8 @@ async function openPage({
             loadToolboxMenu() {},
             setStatus(status, label) { events.push(label); },
             loadRoster,
-            loadNameFixes: async () => null
+            loadNameFixes: async () => null,
+            readSignedOutRecords: () => draws()
         },
         navigator: {},
         firebaseFns: {},
@@ -637,7 +641,7 @@ for (const linking of [false, true]) {
         assert.equal(saved.units.a_1[0].cid, 'c0001');
         assert.equal(saved.units.a_1[0].from.name, '糸師凜');
         assert.deepEqual(JSON.parse(values.gachaRecords), [{ id: 2, notes: correct + '、糸師凜' }]);
-        assert.equal(values.unsynced, '1');
+        assert.equal(values['ms.gacha.unsynced'], '1');
     });
 }
 
@@ -905,4 +909,90 @@ test('依最近加入重排後焦點跟著原個體', async () => {
     nodes.get('unit-sort').dispatch('change');
     assert.equal(grid.firstElementChild.firstElementChild.dataset.ownedUnit, 'u_2');
     assert.equal(grid.children[1].firstElementChild.focused, true);
+});
+
+// ---------------- 帳號改名連動抽卡紀錄 ----------------
+const drawsOf = () => [{ id: 1, account: '大號', pulls: 10 }, { id: 2, account: '小號', pulls: 20 }, { id: 3, account: '大號', pulls: 30 }];
+const accountRow = (id, name, gachaNames, state = 'owned') => ({ id, name, gachaNames, order: 0, state, updatedAt: 1 });
+const accountsData = (...accounts) => ({ accounts, units: Object.fromEntries(accounts.map(({ id }) => [id, []])) });
+
+test('帳號改名：找出抽卡紀錄對應的帳號名，新名字有人用就不能一起改', () => {
+    const big = accountRow('a_1', '大號', ['大號']);
+    const find = (account, name, records = drawsOf(), ...others) => accountDrawRename(accountsData(account, ...others), account, name, records);
+    assert.deepEqual(find(big, '主帳'), { from: '大號', count: 2, blocked: '' });
+    assert.deepEqual(find(accountRow('a_1', '本尊', ['大號']), '本尊'), { from: '大號', count: 2, blocked: '' }, '以前只改過這邊的，再按一次改名可以補');
+    assert.deepEqual(find(accountRow('a_1', '大號', ['舊名', '大號']), '主帳').from, '大號');
+    assert.equal(find(big, '大號'), null, '沒改');
+    assert.equal(find(accountRow('a_1', '本尊', ['大號', '小號']), '主帳'), null, '對應好幾個就不猜');
+    assert.equal(find(accountRow('a_1', '大號', []), '主帳'), null);
+    assert.equal(find(big, '主帳', [null, { id: 9 }]), null, '沒有紀錄要改');
+    assert.match(find(big, '小號').blocked, /紀錄裡已經有「小號」/);
+    assert.match(find(big, '主帳', drawsOf(), accountRow('a_2', '別的', ['主帳'], 'trashed')).blocked, /「主帳」已經是另一個帳號/);
+    assert.match(find(big, '主帳', drawsOf(), accountRow('a_2', '大號', ['大號'])).blocked, /「大號」也對應到另一個帳號/);
+    assert.equal(find(big, '主帳', drawsOf(), accountRow('a_2', '大號', ['大號'], 'trashed')).blocked, '');
+});
+
+test('帳號改名：只換帳號欄，對應一起換；中途有變就整個不改', () => {
+    const rows = drawsOf();
+    const next = renameDrawAccount(rows, '大號', '主帳');
+    assert.deepEqual(next.map((row) => row.account), ['主帳', '小號', '主帳']);
+    assert.deepEqual(next.map(({ account, ...rest }) => rest), rows.map(({ account, ...rest }) => rest));
+    assert.deepEqual(rows, drawsOf(), '不動原本的');
+    assert.throws(() => renameDrawAccount(rows, '大號', '小號'), /已經有「小號」/);
+    assert.throws(() => renameDrawAccount(null, '大號', '主帳'), /格式錯誤/);
+    assert.equal(renameDrawAccount(rows, '沒有', '主帳'), rows);
+
+    const data = accountsData(accountRow('a_1', '大號', ['大號', '舊名']), accountRow('a_2', '小號', ['小號']));
+    const saved = renameAccountAndDraws(ownedApi, data, 'a_1', '主帳', '大號', 5);
+    assert.deepEqual(saved.accounts.map(({ name, gachaNames }) => [name, gachaNames]), [['主帳', ['主帳', '舊名']], ['小號', ['小號']]]);
+    assert.equal(saved.accounts[0].updatedAt, 5);
+    assert.equal(saved.accounts[1], data.accounts[1]);
+    assert.throws(() => renameAccountAndDraws(ownedApi, data, 'a_1', '小號', '大號', 5), /另一個帳號/);
+    assert.throws(() => renameAccountAndDraws(ownedApi, data, 'a_1', '主帳', '已變更', 5), /重新操作/);
+    const shared = accountsData(accountRow('a_1', '大號', ['大號']), accountRow('a_2', '大號', ['大號']));
+    assert.throws(() => renameAccountAndDraws(ownedApi, shared, 'a_1', '主帳', '大號', 5), /也對應到另一個帳號/);
+    assert.throws(() => renameAccountAndDraws(ownedApi, data, 'a_9', '主帳', '大號', 5), /重新操作/);
+});
+
+test('帳號改名視窗：可取消、只改這邊、或先備份再一起改；讀不到紀錄就不改', async () => {
+    let data = accountsData(accountRow('a_1', '大號', ['大號']));
+    const values = { gachaRecords: JSON.stringify(drawsOf()) };
+    let draws = drawsOf;
+    const page = await openPage({
+        read: () => data, draws: () => draws(), localStorage: drawStorage(values), 
+        save(base, next) { data = next; return next; },
+        update(edit, storage) { const next = edit(data); storage.setItem('owned', 'new'); data = next; return next; }
+    });
+    const node = (id) => page.nodes.get(id);
+    const submit = async (name) => { node('account-name').value = name; node('account-rename').dispatch('submit'); await flush(); };
+    const names = () => JSON.parse(values.gachaRecords).map((row) => row.account).join();
+
+    await submit('主帳');
+    assert.equal(node('account-draws-dialog').open, true);
+    assert.match(node('account-draws-message').textContent, /有 2 筆的帳號是「大號」，要一起改成「主帳」/);
+    node('account-draws-cancel').dispatch('click');
+    assert.equal(data.accounts[0].name, '大號');
+
+    draws = () => { throw new Error('讀不到'); };
+    await submit('主帳');
+    assert.equal(node('account-draws-dialog').open, false);
+    assert.match(node('owned-error').textContent, /還沒改名/);
+    assert.equal(data.accounts[0].name, '大號');
+    draws = drawsOf;
+
+    await submit('小號');
+    assert.equal(node('account-draws-sync').hidden, true, '混在一起就不給選');
+    node('account-draws-owned').dispatch('click');
+    await flush();
+    assert.deepEqual([data.accounts[0].name, data.accounts[0].gachaNames.join(), names()], ['小號', '大號', '大號,小號,大號']);
+
+    await submit(' 主帳 ');
+    assert.equal(node('account-draws-sync').hidden, false);
+    assert.equal(page.downloads.length, 0);
+    node('account-draws-sync').dispatch('click');
+    await flush();
+    assert.deepEqual([data.accounts[0].name, data.accounts[0].gachaNames.join(), names()], ['主帳', '主帳', '主帳,小號,主帳']);
+    assert.deepEqual(JSON.parse(await page.downloads[0].text()), drawsOf(), '備份是改之前的');
+    assert.match(page.downloads[1], /^gacha_改帳號名前_/);
+    assert.match(node('owned-success').textContent, /2 筆也一起改了/);
 });
