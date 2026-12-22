@@ -114,6 +114,24 @@ test('卡池非同步完成不覆蓋管理員正在輸入的表單', async () =>
     assert.equal(form.querySelector('input').value, '編輯中');
 });
 
+test('編輯活動到一半關閉視窗會先問，沒改過或不在編輯就直接關', async () => {
+    const asked = [];
+    let answer = false;
+    const { get } = await calendar({ admin: true, globals: { confirm: (text) => { asked.push(text); return answer; } } });
+    get('month-list').querySelector('.month-list-item').dispatch('click');
+    const hide = () => { let stopped = false; get('eventModal').dispatch('hide.bs.modal', { preventDefault() { stopped = true; } }); return stopped; };
+    assert.equal(hide(), false);
+    const body = get('event-modal-body');
+    body.querySelector('.admin-bar').firstChild.dispatch('click');
+    assert.equal(hide(), false);
+    assert.equal(asked.length, 0);
+    body.querySelector('.event-edit-form').querySelector('input').value = '改到一半';
+    assert.equal(hide(), true);
+    answer = true;
+    assert.equal(hide(), false);
+    assert.equal(asked.length, 2);
+});
+
 test('月份選單保留年份與月份焦點，Esc 復原，開窗時不套用方向鍵', async () => {
     const { get, document } = await calendar();
     const title = get('month-title');

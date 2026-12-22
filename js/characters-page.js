@@ -261,13 +261,14 @@ document.addEventListener('DOMContentLoaded', () => {
         if (editMode) { renderRoster(); return; }
         const account = els.account.value;
         const rosterIndex = currentRosterIndex();
+        const rosterByKey = roster ? Roster.indexRoster(roster.data).byKey : new Map();   // 只建一次，不要每個名稱都重建
         const all = buildCatalog(records, { aliasMap, account, tags: selectedTags(), rename: fixedName, index: rosterIndex });
         const mode = els.sort.value;
         const debutOf = mode === 'debut' ? buildDebutLookup(pools, roster?.data) : null;
         const fullById = new Map((roster?.data?.characters || []).filter((c) => c.id).map((c) => [c.id, c]));
         all.forEach((e) => {
             const base = baseCharacterName(e.name);
-            const character = lookupCharacter(rosterIndex, e.name) || (roster && Roster.findCharacter(roster.data, base));
+            const character = lookupCharacter(rosterIndex, e.name) || rosterByKey.get(poolKey(base)) || null;
             e.characterName = character ? character.name : base;
             // 顯示與搜尋用的完整名冊資料 (索引裡只有精簡的欄位)；排序、分組、卡池仍用本名
             e.rosterChar = character ? (fullById.get(character.id) || (character.forms || character.no ? character : null)) : null;
@@ -820,29 +821,40 @@ document.addEventListener('DOMContentLoaded', () => {
         // 名冊只放 ★6 的限定、期間限定，★5、★6 的合作：常駐、本家 ★5、★4、合作禮包等標成常駐，寫進屬性表，不再提示
         if (c.missing && !c.outside) actions.appendChild(smallButton('是常駐等其他角色（不放名冊）', 'btn-outline-secondary',
             () => saveRosterOp({ type: 'regular', name: c.name }, '', error)));
-        form.addEventListener('submit', (e) => {
-            e.preventDefault();
+        // 回傳有沒有存成功
+        const submit = async () => {
             error.textContent = '';
             const character = read();
             if (c.outside && !character.kind) {
                 error.textContent = '請選類別（名冊只放限定、期間限定、合作）';
                 kind.focus();
-                return;
+                return false;
             }
             const clash = Roster.nameClash(roster.data, c.id, character);
             if (clash) {
                 error.replaceChildren(renderClash(c, clash, error, openedBase));
                 name.focus();
-                return;
+                return false;
             }
             const op = c.id ? { type: 'save', id: c.id, character, shown } : { type: 'add', character, original: c.name };
             const renamed = c.id && poolKey(character.name) !== poolKey(c.name);
-            saveRosterOp(op, character.name.trim(), error, openedBase).then((ok) => {
-                if (ok && renamed) alert(`已存檔。舊名稱「${c.name}」自動留成別名，卡池和名冊還認得它。
+            const ok = await saveRosterOp(op, character.name.trim(), error, openedBase);
+            if (ok && renamed) alert(`已存檔。舊名稱「${c.name}」自動留成別名，卡池和名冊還認得它。
 
 抽卡紀錄裡寫「${c.name}」的不會跟著改；要改成新名稱，請到上方「管理員：名稱修正」加一筆。`);
-            });
+            return ok;
+        };
+        form.addEventListener('submit', (e) => {
+            e.preventDefault();
+            submit();
         });
+        // 加到卡池、從卡池拿掉會立刻存檔並重畫表單：其他欄位有改過就先一起存，不要被重畫洗掉
+        const savePoolOp = async (op) => {
+            const changed = JSON.stringify(read()) !== JSON.stringify(shown);
+            const label = read().name.trim();
+            if (changed && !(await submit())) return;
+            await saveRosterOp(op, changed ? label : c.name, changed ? null : error);
+        };
         // 只差一個字：確認是不同角色
         row.issues.filter((i) => i.type === 'similar').forEach((i) => (i.others || []).forEach((otherId) => {
             const other = roster.data.characters.find((x) => x.id === otherId);
@@ -851,7 +863,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 () => saveRosterOp({ type: 'distinct', a: c.id, b: otherId }, c.name, error)));
         }));
         form.appendChild(actions);
-        if (c.id) form.appendChild(renderPoolEditor(c, error));
+        if (c.id) form.appendChild(renderPoolEditor(c, error, savePoolOp));
 
         // 這隻其實是另一隻角色：併成對方的別名或形態，或修正抽卡紀錄的名稱。
         const target = el('input', 'form-control form-control-sm');
@@ -934,8 +946,8 @@ document.addEventListener('DOMContentLoaded', () => {
         return ranges.map(([a, b]) => (a === b ? a : `${a}～${b}`)).join('、');
     }
 
-    // 出自卡池：列出這隻角色在哪些卡池，管理員可以手動補 (多半是爬蟲讀不到的 2023-09 以前的卡池)。按了就存，不用按「儲存」
-    function renderPoolEditor(c, error) {
+    // 出自卡池：列出這隻角色在哪些卡池，管理員可以手動補 (多半是爬蟲讀不到的 2023-09 以前的卡池)。按了就存，表單其他改過的欄位也一起存
+    function renderPoolEditor(c, error, savePoolOp) {
         const keys = new Set(Roster.namesOf(c).map(poolKey));
         const wrap = el('div', 'roster-pools');
         const mine = pools.filter((p) => p.chars.some((n) => keys.has(poolKey(n))));
@@ -960,7 +972,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 const detail = `${monthRanges(p.months)}${g.variant ? `・${g.variant}` : ''}`;
                 if (!confirm(`把「${c.name}」從「${g.pool}」（${detail}）拿掉？`)) return;
                 error.textContent = '';
-                saveRosterOp({ type: 'unpool', id: c.id, pool: g.pool, month: p.months[0], variant: g.variant }, c.name, error);
+                savePoolOp({ type: 'unpool', id: c.id, pool: g.pool, month: p.months[0], variant: g.variant });
             };
             if (dated.length) {
                 // 有好幾段名單不同的時期：按了才選要拿掉哪一段
@@ -1023,12 +1035,12 @@ document.addEventListener('DOMContentLoaded', () => {
                 version.focus();
                 return;
             }
-            saveRosterOp({ type: 'pool', id: c.id, pool: pool.value, month: month.value, source: source.value,
-                ...(choices[version.value] || {}) }, c.name, error);
+            savePoolOp({ type: 'pool', id: c.id, pool: pool.value, month: month.value, source: source.value,
+                ...(choices[version.value] || {}) });
         }));
         wrap.append(list, row);
         updateVersions();
-        return labeled('出自卡池', wrap, '按「加到卡池」就存，不用再按儲存。同一個月已經有這個卡池時，會加進它的名單');
+        return labeled('出自卡池', wrap, '按「加到卡池」就存，上面改過的欄位也一起存。同一個月已經有這個卡池時，會加進它的名單');
     }
 
     function bindFilters() {

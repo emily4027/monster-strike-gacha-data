@@ -9,9 +9,15 @@
         ['雲端持有清單格式錯誤', '雲端角色資料格式錯誤']
     ]);
 
+    const isOffline = (cause) => cause?.code === 'unavailable' || /client is offline|network/i.test(cause?.message || '');
+
     function errorDetail(cause) {
         const message = cause?.message;
-        return message ? ' ' + (ownedErrorLabels.get(message) ?? message) : '';
+        if (!message) return '';
+        if (isOffline(cause)) return ' 目前連不上雲端，請確認網路。';
+        const label = ownedErrorLabels.get(message) ?? message;
+        // Firebase 的訊息是英文，只留錯誤代碼
+        return /[\u4e00-\u9fff]/.test(label) ? ' ' + label : `（錯誤代碼：${cause.code || cause.name || '未知'}）`;
     }
 
     function createCharacterPicker(pools, roster, fixes) {
@@ -599,13 +605,16 @@
                     : await target.save(data, edit(data, now));
                 if (activeRevision !== revision) return;
                 data = next;
+                if (user) S.setStatus('online', '已同步雲端');
                 onSaved?.();
                 render();
                 if (user) channel?.postMessage(authKey(user.uid));
             } catch (cause) {
                 if (activeRevision === revision) {
                     if (cause instanceof O.LocalRosterFormatError) showLocalReadFailure();
-                    const message = '儲存失敗，請再試一次。' + errorDetail(cause);
+                    const message = isOffline(cause) ? '沒有存到雲端：目前連不上網路。剛才填的內容還在，連線後再按一次就好。'
+                        : '儲存失敗，請再試一次。' + errorDetail(cause);
+                    if (user) S.setStatus('offline', '剛才的修改沒有存到雲端');
                     if (dialog && unitDialog.open) showUnitDialogError(message);
                     else if (!(cause instanceof O.LocalRosterFormatError)) showError(message);
                 }

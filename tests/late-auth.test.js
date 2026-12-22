@@ -7,7 +7,7 @@ const vm = require('node:vm');
 const read = (file) => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
 
 test('逾時後才載入：後面的讀取也當作沒登入，登入鈕維持停用', async () => {
-    const login = { disabled: false };
+    const login = { disabled: false, addEventListener() {} };
     let waits = 0, late = 0;
     const ctx = {
         console: { warn() {}, error() {} }, CharacterPools: {}, Roster: {},
@@ -19,6 +19,27 @@ test('逾時後才載入：後面的讀取也當作沒登入，登入鈕維持�
     Object.assign(ctx, { firebaseAuth: {}, db: {}, firebaseFns: {} });
     assert.equal(await ctx.Shared.initAuth(() => {}), false);
     assert.deepEqual([waits, late, login.disabled], [1, 1, true]);
+});
+
+test('登入服務還在載入時按登入：先說明，好了自動繼續；本來就登入的不再跳視窗', async () => {
+    for (const [currentUser, expected] of [[null, 1], [{ uid: 'u' }, 0]]) {
+        let click, ready, opened = 0;
+        const label = {}, login = { addEventListener: (_, fn) => { click = fn; } };
+        const ctx = {
+            console: { warn() {}, error() {} }, CharacterPools: {}, Roster: {},
+            MSShared: { PATHS: {}, waitFor: () => new Promise((resolve) => { ready = resolve; }), signInWithGoogle: async () => { opened++; return '被瀏覽器擋住了'; } },
+            document: { getElementById: (id) => (id === 'google-login-btn' ? login : id === 'cloudStatusText' ? label : { addEventListener() {} }), querySelector: () => null },
+        };
+        vm.runInNewContext(read('js/common.js'), ctx);
+        const auth = ctx.Shared.initAuth(() => {});
+        const clicked = click();
+        assert.match(label.textContent, /登入服務載入中/);
+        Object.assign(ctx, { firebaseAuth: { currentUser }, db: {}, firebaseFns: { onAuthStateChanged() {} } });
+        ready(true);
+        await Promise.all([auth, clicked]);
+        assert.equal(opened, expected);
+        if (expected) assert.equal(label.textContent, '被瀏覽器擋住了');
+    }
 });
 
 test('三頁的登入服務 module 都有 async', () => {

@@ -37,9 +37,9 @@ document.addEventListener('DOMContentLoaded', () => {
     const modalTitle = $('event-modal-title');
     const modalBody = $('event-modal-body');
 
-    const today = C.todayString();
+    const today = () => C.todayString();   // 每次用到才取，頁面開著過午夜也會換日
     const monthOf = (date) => ({ year: Number(date.slice(0, 4)), month: Number(date.slice(5, 7)) });
-    let current = monthOf(today);
+    let current = monthOf(today());
     let events = [];
     let shown = [];             // 畫面上顯示的活動 (依既有篩選規則)
     let rawEvents = [];         // 雲端的原始清單 (管理員編輯時先在本機檢查用)
@@ -62,6 +62,7 @@ document.addEventListener('DOMContentLoaded', () => {
     let openedEvent = null;     // 活動詳細開著時，卡池或紀錄讀完要重畫
     let isAdmin = false;
     let editing = false;        // 活動詳細正在編輯模式 (管理員)
+    let editDirty = () => false;   // 編輯表單和打開時比，有沒有改過
 
     function showToast(message, type = 'success') {
         toast.setAttribute('role', type === 'error' ? 'alert' : 'status');
@@ -123,7 +124,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const tagClass = (e) => `tag-${e.tag || 'none'}`;
     const hasRecords = () => recordsSource !== '' && records.length > 0;
     const totalOf = (e) => (summary.get(e.event) || { total: 0 }).total;
-    const isOngoing = (e) => e.date <= today && (e.endDate || e.date) >= today;
+    const isOngoing = (e) => e.date <= today() && (e.endDate || e.date) >= today();
 
     function updateAccountFilter() {
         const names = C.accountNames(records);
@@ -153,7 +154,7 @@ document.addEventListener('DOMContentLoaded', () => {
             : recordsState === 'error' ? '暫時無法顯示抽數，目前顯示全部活動。'
             : canFilter ? '未勾選時仍顯示有抽數、免費、進行中及尚未開始的活動。'
             : '尚無抽卡紀錄，目前顯示全部活動。';
-        shown = showAllToggle.checked ? events : C.joinedEvents(events, summary, today);
+        shown = showAllToggle.checked ? events : C.joinedEvents(events, summary, today());
     }
 
     function barLabel(e) {
@@ -180,14 +181,14 @@ document.addEventListener('DOMContentLoaded', () => {
             days.forEach((d, col) => {
                 const cell = el('div', 'day-cell');
                 if (!d.inMonth) cell.classList.add('other-month');
-                if (d.date === today) cell.classList.add('today');
+                if (d.date === today()) cell.classList.add('today');
                 cell.style.gridColumn = String(col + 1);
                 week.appendChild(cell);
 
                 const number = el('time', 'day-number', String(d.day));
                 number.dateTime = d.date;
                 number.setAttribute('aria-label', d.date);
-                if (d.date === today) {
+                if (d.date === today()) {
                     number.classList.add('today');
                     number.setAttribute('aria-current', 'date');
                 }
@@ -294,7 +295,7 @@ document.addEventListener('DOMContentLoaded', () => {
         };
         head.append(yearButton('‹', -1, '上一年'), el('span', 'month-picker-year', `${pickerYear} 年`), yearButton('›', 1, '下一年'));
         const grid = el('div', 'month-picker-grid');
-        const thisMonth = monthOf(today);
+        const thisMonth = monthOf(today());
         for (let m = 1; m <= 12; m++) {
             const key = C.monthKey({ year: pickerYear, month: m });
             const b = el('button', 'month-picker-month', `${m} 月`);
@@ -439,7 +440,7 @@ document.addEventListener('DOMContentLoaded', () => {
             btn.addEventListener('click', () => renderEditForm(e));
             bar.appendChild(btn);
             if (e.source && S.poolsForEventCount(pools, e.event) === 0) {
-                bar.appendChild(el('span', 'admin-hint', '已經有公告網址。爬蟲下次執行時會讀這篇公告整理卡池，開 PR 給你確認。'));
+                bar.appendChild(el('span', 'admin-hint', '已經有公告網址，但還沒有卡池。爬蟲每篇公告只讀一次；隔天還是沒有的話，到 GitHub Actions 手動執行「抓取轉蛋公告」，把網址貼在「重讀公告」。'));
             }
             parts.push(bar);
         }
@@ -474,7 +475,7 @@ document.addEventListener('DOMContentLoaded', () => {
         tag.value = e.tag || '';
         field('標籤', tag);
         const source = field('官網公告網址（可以留空）', input('url', e.source),
-            '貼上那期轉蛋的官網公告網址。存檔後，爬蟲下次執行（每天中午，或到 GitHub Actions 手動執行）會讀這篇公告，把卡池整理成 PR 給你確認，並補上空的結束日。');
+            '貼上那期轉蛋的官網公告網址。存檔後，爬蟲下次執行（一天三次，或到 GitHub Actions 手動執行）會讀這篇公告，把卡池整理成 PR 給你確認，並補上空的結束日。已經讀過的公告不會再讀，要重讀請在手動執行時填「重讀公告」。');
         source.placeholder = 'https://www.monster-strike.com.tw/news/...';
 
         const error = el('p', 'edit-error');
@@ -489,6 +490,10 @@ document.addEventListener('DOMContentLoaded', () => {
         actions.append(save, cancel);
         form.appendChild(actions);
 
+        const read = () => ({ event: name.value, date: date.value, endDate: endDate.value, tag: tag.value, source: source.value.trim() });
+        const shownText = JSON.stringify(read());
+        editDirty = () => JSON.stringify(read()) !== shownText;
+
         const close = (target) => {
             editing = false;
             openedEvent = target;
@@ -498,7 +503,7 @@ document.addEventListener('DOMContentLoaded', () => {
         cancel.addEventListener('click', () => close(e));
         form.addEventListener('submit', async (submitEvent) => {
             submitEvent.preventDefault();
-            const edit = { event: name.value, date: date.value, endDate: endDate.value, tag: tag.value, source: source.value.trim() };
+            const edit = read();
             error.hidden = true;
             save.disabled = true;
             try {
@@ -545,6 +550,10 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!modal) {
             const node = $('eventModal');
             modal = new window.bootstrap.Modal(node);
+            // 按 Esc、點外面、按 ✕：編輯到一半先問，不直接丟掉
+            node.addEventListener('hide.bs.modal', (event) => {
+                if (editing && editDirty() && !confirm('這場活動的修改還沒存檔，要放棄嗎？')) event.preventDefault();
+            });
             node.addEventListener('hidden.bs.modal', () => {
                 openedEvent = null;
                 editing = false;
@@ -580,7 +589,7 @@ document.addEventListener('DOMContentLoaded', () => {
     function bindEvents() {
         $('prev-month').addEventListener('click', () => goToMonth(C.addMonths(current, -1)));
         $('next-month').addEventListener('click', () => goToMonth(C.addMonths(current, 1)));
-        $('today-btn').addEventListener('click', () => goToMonth(monthOf(today)));
+        $('today-btn').addEventListener('click', () => goToMonth(monthOf(today())));
         monthTitle.addEventListener('click', toggleMonthPicker);
         // 點選擇器外面時關掉。用 composedPath 判斷：按年份的「‹」「›」會重畫選擇器，
         // 被按的按鈕那時已經不在畫面上，用 closest 會誤判成點到外面

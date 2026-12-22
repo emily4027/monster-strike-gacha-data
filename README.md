@@ -13,7 +13,7 @@
 | 📅 行事曆（`index.html`） | 月曆查看轉蛋活動、每場活動投入的抽數、這期卡池抽到了誰 |
 | 📖 角色（`characters.html`） | 所有帳號抽到的角色總覽、卡池標記；管理員的角色名稱修正 |
 
-兩頁共用登入狀態。網頁只讀取抽卡紀錄，**會寫入的只有管理員的三個功能**：角色頁的名稱修正（`shared/characters`）、角色頁編輯模式改名冊（`shared/roster`）、行事曆的編輯活動（`shared/events`）。
+三頁共用登入狀態。「我的角色」會寫自己的持有清單，改名並勾選同步時也會改那筆抽卡紀錄；**公用資料只有管理員的三個功能會寫入**：角色頁的名稱修正（`shared/characters`）、角色頁編輯模式改名冊（`shared/roster`）、行事曆的編輯活動（`shared/events`）。
 
 ---
 
@@ -31,7 +31,7 @@
 抽卡統計的管理員帳號登入後（名稱旁邊顯示「管理員」），點活動會多一個「✏️ 編輯活動」：
 - 可以改**活動名稱、開始日、結束日、標籤、官網公告網址**。新增和刪除活動還是在抽卡統計做。
 - **改名**時舊名稱會自動記進 `aliases`，大家紀錄裡的舊名稱會自動對應到新名稱（和抽卡統計相同）。名稱開頭的「YYYY-MM月」和卡池的關鍵字（例如「超獸神祭」）要保留，卡池才對得到。
-- **貼上官網公告網址**：存檔後，爬蟲下次執行時（每天中午，或到 Actions 手動 Run workflow）會讀這篇公告，把那期的卡池整理成 PR 給你確認，並補上空的結束日。不是存檔當下就匯入（網頁沒辦法改 repo 裡的 `pools.json`，瀏覽器也讀不了官網）。
+- **貼上官網公告網址**：存檔後，爬蟲下次執行時（一天三次，或到 Actions 手動 Run workflow；讀過的公告不再讀，要重讀請填「重讀公告」）會讀這篇公告，把那期的卡池整理成 PR 給你確認，並補上空的結束日。不是存檔當下就匯入（網頁沒辦法改 repo 裡的 `pools.json`，瀏覽器也讀不了官網）。
 - 存檔是在交易裡讀最新的清單、只改這一場活動再寫回，爬蟲或其他管理員同時改別場活動不會互相蓋掉；這場活動剛好被改名或刪除時會請你重新整理。
 
 ### 📖 角色
@@ -57,9 +57,9 @@
 
 ---
 
-## 🤖 爬蟲（每天中午）
+## 🤖 爬蟲（一天三次）
 
-每天台灣時間中午 12:00，GitHub Actions 讀[官網公告](https://www.monster-strike.com.tw/news/)，做兩件事：
+台灣時間約 12:17、18:17、23:17，GitHub Actions 讀[官網公告](https://www.monster-strike.com.tw/news/)，做兩件事：
 
 ### 1. 新的轉蛋活動 → 活動清單（直接寫入）
 - **怎麼判斷是轉蛋活動**：公告的標題或內文有「轉蛋「名稱」」或「「名稱」轉蛋」的寫法，而且有「▼轉蛋活動期間」或「▼活動期間」。「禮物轉蛋」「轉蛋小龍Lab.」不算（`scraper/parse.js` 的 `EXCLUDE_KEYWORDS`）。
@@ -126,7 +126,7 @@ FIREBASE_SERVICE_ACCOUNT='<金鑰 JSON>' node scraper/restore.js events --ref <c
 2. **允許開 PR**：**Settings → Actions → General → Workflow permissions**，勾選「**Allow GitHub Actions to create and approve pull requests**」，按 Save。
 3. 到 **Actions → 抓取轉蛋公告 → Run workflow** 手動執行一次，確認成功。
 
-GitHub 的排程會晚：2026-11～12 的紀錄中位數晚約 9 小時，不會剛好 12:00 整。最後一步會檢查是不是超過 10 天沒有新的轉蛋公告，是的話讓執行失敗（GitHub 會寄信），多半是官網版面改了。
+GitHub 的排程會晚：2026-11～12 一天只排一次時，中位數晚約 9 小時，所以改成一天三次、避開整點。最後一步會檢查是不是超過 10 天沒有新的轉蛋公告，是的話讓執行失敗（GitHub 會寄信），多半是官網版面改了。
 
 想先看看會新增什麼，不寫入任何地方：
 
@@ -250,9 +250,9 @@ node apply-pools.js pool-items.json pool-report.md   # 會改 pools.json，看�
 |------|------|
 | `index.html`、`js/calendar-page.js`、`js/calendar.js` | 📅 行事曆。`calendar.js` 是日期計算、月曆排版、抽數彙總的純函式（`window.CalendarCore`） |
 | `characters.html`、`js/characters-page.js`、`css/characters.css`、`js/catalog.js` | 📖 角色。`catalog.js` 是角色總覽的純函式（`window.Catalog`） |
-| `js/firebase.js` | Firebase 初始化（兩頁共用） |
-| `js/common.js` | 兩頁共用：讀取資料、登入、管理員判斷、懸浮工具箱（`window.Shared`） |
-| `css/style.css` | 兩頁共用的樣式和行事曆的樣式 |
+| `js/firebase.js` | Firebase 初始化（三頁共用） |
+| `js/common.js` | 三頁共用：讀取資料、登入、管理員判斷、懸浮工具箱（`window.Shared`） |
+| `css/style.css` | 三頁共用的樣式和行事曆的樣式 |
 | `pools.js`、`pools.json` | 卡池與名稱修正的純函式（`window.CharacterPools`）和卡池資料。**抽卡統計從這個網址載入這兩個檔案，所以放在最外層，不要搬動** |
 | `scraper/parse.js`、`scraper/scrape.js` | 爬蟲：公告解析與活動清單合併、主程式 |
 | `scraper/pool-parse.js`、`scraper/apply-pools.js`、`scraper/pool-pr.sh`、`scraper/backfill.js` | 爬蟲的卡池部分：公告 → 卡池變動、套用到 `pools.json`、開 PR、歷史回補 |
@@ -265,7 +265,7 @@ node apply-pools.js pool-items.json pool-report.md   # 會改 pools.json，看�
 | 資料 | 位置 | 說明 |
 |------|------|------|
 | 活動清單 | Firestore `shared/events` | 所有人可讀，管理員可以在行事曆編輯（`common.js` 的 `saveEventEdit`）。讀不到時改讀每天的備份 `backup/firestore/events.json`，再退到抽卡統計的 `/monster-strike-toolbox/gacha/events.json` |
-| 抽卡紀錄（登入） | `artifacts/{appId}/users/{uid}/data/gacha_records` | 只讀。抽卡統計和果實分配有版本檢查的寫入規則，這裡**絕對不寫入** |
+| 抽卡紀錄（登入） | `artifacts/{appId}/users/{uid}/data/gacha_records` | 行事曆與「抽到的角色」只讀；「我的角色」改名並勾選同步時，依版本檢查規則改那一筆 |
 | 抽卡紀錄（未登入） | localStorage `gachaRecords` | 抽卡統計的本機紀錄（同網域共用） |
 | 卡池 | 這個 repo 的 `pools.json` | 用 `cache: 'no-cache'` 讀，避免 GitHub Pages 快取 10 分鐘讀到舊版 |
 | 名稱修正 | Firestore `shared/characters` | 所有人可讀、管理員可寫（見下面） |

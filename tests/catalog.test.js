@@ -44,6 +44,8 @@ test('解析：數量寫法、單獨的 *2、不是角色的項目', () => {
     assert.deepEqual(parseGachaCharacters('2新春'), [{ name: '新春', count: 2 }]);
     assert.deepEqual(parseGachaCharacters('杏子α、*2'), [{ name: '杏子α', count: 2 }]);
     assert.deepEqual(parseGachaCharacters('3抽、無、11顆、5'), []);
+    for (const s of ['30抽亞森', '30抽 亞森', '30抽：亞森', '??抽中 亞森']) assert.deepEqual(parseGachaCharacters(s), [{ name: '亞森', count: 1 }], s);
+    assert.deepEqual(parseGachaCharacters('0.2秒的領域展開五條悟'), [{ name: '0.2秒的領域展開五條悟', count: 1 }]);
     assert.deepEqual(parseGachaCharacters('2B'), [{ name: '2B', count: 1 }]);
     assert.deepEqual(parseGachaCharacters(''), []);
     assert.deepEqual(parseGachaCharacters(undefined), []);

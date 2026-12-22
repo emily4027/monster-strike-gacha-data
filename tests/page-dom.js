@@ -17,7 +17,7 @@ const records = events.flatMap(({ event, date, tag, notes }, i) => ['帳號A', '
     notes: i % 2 === j ? notes : ''
 })));
 
-async function openPage(page, { search = '', hostname = 'localhost', local = records, user = null, admin = false, shared = {}, mobile = true } = {}) {
+async function openPage(page, { search = '', hostname = 'localhost', local = records, user = null, admin = false, shared = {}, mobile = true, globals = {} } = {}) {
     const html = read(page === 'calendar' ? 'index.html' : 'characters.html');
     const nodes = new Map();
     class Element {
@@ -111,7 +111,8 @@ async function openPage(page, { search = '', hostname = 'localhost', local = rec
             loadElementClasses: async () => () => '', checkAdmin: async () => admin,
             initAuth: async fn => { fn(user); return true; },
             readLocalRecords: () => local, readSignedOutRecords: () => local, readCloudRecords: async () => records, ...shared
-        }
+        },
+        ...globals
     };
     context.window = context;
     vm.runInNewContext(read('js/' + page + '-page.js'), context);

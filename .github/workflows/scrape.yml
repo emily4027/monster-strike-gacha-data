@@ -1,8 +1,8 @@
-# 每天台灣時間中午 12:00 (UTC 04:00) 抓官網的轉蛋公告：
+# 一天三次 (台灣時間約 12:17、18:17、23:17，避開整點塞車) 抓官網的轉蛋公告：
 #   1. 新的轉蛋活動加進 Firestore 的活動清單 shared/events (直接寫入，只新增不覆蓋)
 #   2. 管理員在角色頁編輯模式做的修改 (shared/roster) 寫回 characters.json 和 pools.json (直接 commit)
 #   3. 公告裡的卡池角色整理成 pools.json 的變動：沒有新名字、沒有要確認的事就直接推到 main；否則開 PR 給管理員確認 (分支 pools-update)
-# GitHub 的排程常會晚幾分鐘到幾十分鐘才執行。也可以在 Actions 頁面手動執行 (Run workflow)，
+# GitHub 的排程常會晚，忙的時候晚好幾個小時 (2026-11～12 一天一次時，中位數晚約 9 小時)。也可以在 Actions 頁面手動執行 (Run workflow)，
 # 手動執行時勾選「歷史卡池回補」會改成從官網公告列表往回翻，補齊過去各期的卡池 (只開 PR，不改活動清單)；
 # 勾選「補上舊活動的公告連結」會把 scraper/fill-events.json 的結束日與公告連結補進活動清單 (一次性，只補空的欄位)。
 #
@@ -13,7 +13,7 @@ name: 抓取轉蛋公告
 
 on:
   schedule:
-    - cron: '0 4 * * *'
+    - cron: '17 4,10,15 * * *'
   workflow_dispatch:
     inputs:
       backfill:
@@ -54,9 +54,9 @@ jobs:
       issues: write
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: npm
@@ -179,15 +179,15 @@ jobs:
             exit 1
           fi
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
 
       # 讀過的公告內文存起來，下次回補只讀列表和新的公告 (舊公告內容不會變)
       - name: 公告快取
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: .cache/news
           key: news-pages-${{ github.run_id }}
@@ -209,9 +209,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: npm

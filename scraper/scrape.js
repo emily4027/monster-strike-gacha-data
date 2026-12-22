@@ -8,7 +8,7 @@
 //   環境變數 RECHECK=<公告網址,...>   這幾篇公告即使處理過也重讀一次 (一篇公告有好幾個分開的轉蛋時，補上清單還沒有的那幾場；
 //                                     已經在清單裡的不改名、不重複新增)。workflow 手動執行的「重讀公告」就是填這個
 //
-// GitHub Actions 每天台灣時間中午 12:00 執行 (見 .github/workflows/scrape.yml)。
+// GitHub Actions 一天執行三次 (見 .github/workflows/scrape.yml)。
 'use strict';
 
 const fs = require('fs');

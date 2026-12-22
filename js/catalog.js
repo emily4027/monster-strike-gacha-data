@@ -2,7 +2,7 @@
 // 角色頁的資料計算 (純函式，不碰 DOM 與 Firebase)；行事曆的「這期卡池」也用 charactersInNotes
 // 瀏覽器：window.Catalog；Node (測試)：require('./js/catalog.js')
 //
-// 這裡只「讀」抽卡統計的紀錄，絕對不寫入。
+// 這裡只「讀」抽卡統計的紀錄。
 // 解析規則必須和果實分配一致 (monster-strike-toolbox/fruit-assign/script.js 的
 // parseGachaCharacters、CHARACTER_TAG_RE、baseNameOf)，三邊解析方式不同會對不起來。
 // =====================================================
@@ -36,7 +36,8 @@
     function parseGachaCharacters(notes) {
         const counts = new Map();
         let last = '';
-        String(notes || '').split(/[,，、\s+]+/).forEach((part) => {
+        // 開頭的「30抽」不是角色 (和抽卡統計 notes.js 的規則一致)，「30抽亞森」只留亞森
+        String(notes || '').replace(/^(?:\d+|[?？]+)\s*抽(?:[^:：\s]*[:：]|[中到得出]{0,2}\s+|(?=[^\s,，、;；+]))/, '').split(/[,，、\s+]+/).forEach((part) => {
             const p = part.trim();
             if (!p) return;
             if (GACHA_NOT_CHARACTER.test(p)) {

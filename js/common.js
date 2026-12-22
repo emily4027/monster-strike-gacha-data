@@ -2,7 +2,7 @@
 // 三個頁面 (行事曆、抽到的角色、我的角色) 共用的程式：window.Shared
 //   - 建立元素、localStorage
 //   - 讀取資料：活動清單、抽卡紀錄、卡池、屬性、名稱修正
-//   - 管理員的寫入：名稱修正 (saveNameFix)、編輯活動 (saveEventEdit)；抽卡紀錄絕對不寫入
+//   - 管理員的寫入：名稱修正 (saveNameFix)、編輯活動 (saveEventEdit)；抽卡紀錄只有「我的角色」改名時會一起改
 //   - 登入 / 登出、管理員判斷、雲端狀態
 //   - 頂列工具箱選單
 // 需要先載入 firebase.js (module) 和 pools.js。
@@ -315,31 +315,38 @@
     // 登入狀態改變時呼叫 onUser(user)；Firebase 沒有載入時回傳 false
     async function initAuth(onUser) {
         const loginBtn = document.getElementById('google-login-btn');
-        if (!(await waitForFirebase())) {
+        const INCOMPLETE = '頁面沒有載入完整，請重新整理後再試一次。';
+        const loaded = waitForFirebase();
+        loginBtn.addEventListener('click', async () => {
+            if (!firebaseLoaded()) {   // 登入服務還在載入：先說明，好了自動繼續
+                setStatus('saving', '登入服務載入中，好了會自動繼續…');
+                if (!(await loaded)) return;
+                if (root.firebaseAuth.currentUser) return;   // 等到後發現本來就登入
+            }
+            const { GoogleAuthProvider, signInWithPopup } = fns();
+            const failed = MS && MS.signInWithGoogle
+                ? await MS.signInWithGoogle({ auth: root.firebaseAuth, GoogleAuthProvider, signInWithPopup }) : INCOMPLETE;
+            if (failed) setStatus('offline', failed);
+        });
+        if (!(await loaded)) {
             loginBtn.disabled = true;
             if (MS && MS.recoverLateLogin) MS.recoverLateLogin(firebaseLoaded, (text) => setStatus('offline', text));
             return false;
         }
-        const { onAuthStateChanged, GoogleAuthProvider, signInWithPopup, signOut } = fns();
+        const { onAuthStateChanged, signOut } = fns();
         onAuthStateChanged(root.firebaseAuth, (user) => {
             renderAuthUI(user);
             onUser(user);
         });
-        loginBtn.addEventListener('click', async () => {
-            try {
-                await signInWithPopup(root.firebaseAuth, new GoogleAuthProvider());
-            } catch (e) {
-                if (e && e.code === 'auth/popup-closed-by-user') return;
-                console.error('[AUTH] 登入失敗', e);
-                setStatus('offline', `登入失敗 (${(e && e.code) || '未知錯誤'})`);
-            }
-        });
         document.getElementById('logout-btn').addEventListener('click', async () => {
-            if (!confirm('登出後，同網域的其他工具 (抽卡統計、果實分配) 也會一起登出。確定要登出嗎？')) return;
+            if (!confirm('登出後，其他工具（抽卡統計、果實分配、羈絆場次）也會一起登出。確定要登出嗎？')) return;
             try {
-                await signOut(root.firebaseAuth);
+                const failed = MS && MS.signOutOfGoogle
+                    ? await MS.signOutOfGoogle({ auth: root.firebaseAuth, signOut }) : await signOut(root.firebaseAuth);
+                if (failed) setStatus('offline', failed);
             } catch (e) {
                 console.error('[AUTH] 登出失敗', e);
+                setStatus('offline', '登出失敗，請重新整理後再試一次。');
             }
         });
         return true;
