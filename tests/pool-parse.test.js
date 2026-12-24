@@ -509,6 +509,33 @@ test('屬性：五個屬性祭典每一期的名單也補上屬性 (公告沒有
     assert.deepEqual(X.mergeElements({}, [special], pools, {}).elements, { '舊木': '木' });
 });
 
+test('20261223_01：td 期間限定表頭與機率 UP 名單中的完整名稱', () => {
+    const html = `<p>▼轉出機率特別UP角色：<br>妲己<br>傾國聖誕姬 妲己<br>（會以獸神化型態轉出）</p>
+<table><tbody>
+<tr bgcolor="#9944bb"><th>轉出對象限定角色</th></tr>
+<tr><td><span style="color: rgb(255, 0, 0);">卑彌呼</span>　<span style="color: rgb(51, 102, 255);">天草四郎　達太喵</span>　<span style="color: rgb(51, 153, 102);">亡命兔 Ltd.</span>　<span style="color: rgb(128, 0, 128);">路西法　妲己　傑奇&amp;海德</span></td></tr>
+<tr style="background-color: rgb(238, 238, 238);"><td style="text-align: center;">轉出對象期間限定角色</td></tr>
+<tr><td><span style="color: rgb(128, 0, 128);">傾國聖誕姬 妲己</span></td></tr>
+</tbody></table>`;
+    const { limited, elementOf } = X.parseLimitedTables(html);
+    assert.deepEqual(limited, [
+        { header: '轉出對象限定角色', poolName: '', names: ['卑彌呼', '天草四郎', '達太喵', '亡命兔 Ltd.', '路西法', '妲己', '傑奇&海德'] },
+        { header: '轉出對象期間限定角色', poolName: '', names: ['傾國聖誕姬 妲己'] },
+    ]);
+    assert.deepEqual(elementOf, {
+        卑彌呼: '火', 天草四郎: '水', 達太喵: '水', '亡命兔 Ltd.': '木',
+        路西法: '闇', 妲己: '闇', '傑奇&海德': '闇', '傾國聖誕姬 妲己': '闇',
+    });
+});
+
+test('一般 td 角色名不當表頭，機率 UP 分列的角色仍按半形空白拆開', () => {
+    const html = '<p>▼轉出機率特別UP角色：<br>路西法<br>妲己</p><table><tr><th>轉出對象限定角色</th></tr>'
+        + '<tr><td style="text-align: center;">卑彌呼</td></tr><tr><td><span style="color: #800080">路西法 妲己</span></td></tr></table>';
+    const { limited, elementOf } = X.parseLimitedTables(html);
+    assert.deepEqual(limited, [{ header: '轉出對象限定角色', poolName: '', names: ['卑彌呼', '路西法', '妲己'] }]);
+    assert.deepEqual(elementOf, { 路西法: '闇', 妲己: '闇' });
+});
+
 test('限定角色表前面「機率特別UP角色」裡註明轉出形態的特別造型，也算這期卡池', () => {
     const table = '<table><tbody><tr><th>「世代 2018」限定角色</th></tr><tr><td>瑪娜　摩西</td></tr></tbody></table>';
     const html = '<p>▼轉出機率特別UP角色：<br>瑪娜<br>享受年菜的慈愛天使 瑪娜（只會轉出「獸神化・改」形態）<br>'

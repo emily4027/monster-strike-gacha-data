@@ -80,7 +80,7 @@ function colorElement(color) {
 }
 
 // 一格角色名單 → { 名稱: 屬性 } (依每個名稱第一個字的文字顏色)
-function cellElements(html) {
+function cellElements(html, singleName = false) {
     const chars = [];
     const stack = [];
     const re = /<br\s*\/?>|<(\/?)([a-z0-9]+)\b([^>]*)>|([^<]+)/gi;
@@ -99,7 +99,7 @@ function cellElements(html) {
         [...decodeEntities(m[4]).replace(/\u00a0/g, ' ')].forEach((ch) => chars.push({ ch, color }));
     }
     const text = chars.map((c) => c.ch).join('');
-    const wide = /[\u3000\u0001]/.test(text);
+    const wide = singleName || /[\u3000\u0001]/.test(text);
     const isSep = (ch) => (wide ? ch === '\u3000' || ch === BR : /\s/.test(ch));
     const out = {};
     let name = '';
@@ -133,11 +133,14 @@ const ELEMENT_HEADER_RE = /^([火水木光闇])屬性$/;
 //   沒有註明形態的不算 (屬性祭典的機率 UP 角色是一般角色；「弁財天（聖誕節造型）」是說明不是名稱)；
 //   「新年造型 潘朵拉」這種寫法是說明、不是角色名稱，也不算
 const FORM_NOTE_RE = /^[・･\s]*(.+?)\s*[（(][^（）()]*(?:形態|型態)[^（）()]*[）)]$/;
-function rateUpSpecials(leadHtml) {
+function rateUpLines(leadHtml) {
     const text = decodeEntities(String(leadHtml).replace(/<br\s*\/?>|<\/p>|<\/div>|<\/li>/gi, '\n').replace(/<[^>]+>/g, '')).replace(/\u00a0/g, ' ');
     const at = text.lastIndexOf('UP角色');
     if (at === -1) return [];
-    return text.slice(at).split('▼')[0].split('\n').slice(1)
+    return text.slice(at).split('▼')[0].split('\n').slice(1);
+}
+function rateUpSpecials(lines) {
+    return lines
         .map((line) => line.trim().match(FORM_NOTE_RE))
         .filter(Boolean)
         .map((m) => m[1].replace(/\s+/g, ' ').trim())
@@ -187,11 +190,15 @@ function parseLimitedTables(html) {
             continue;
         }
         const table = token[0];
+        const lines = rateUpLines(lead);
+        const forms = rateUpSpecials(lines);
+        const upNames = new Set([...forms, ...lines.map((line) => line.replace(/^[・･\s]+/, '').replace(/\s+/g, ' ').trim())]);
         const before = limited.length;
         let current = null;
         for (const cells of tableRows(table)) {
             if (cells.length === 0) continue;
-            if (cells.every((c) => c.tag === 'th')) {
+            if (cells.every((c) => c.tag === 'th') ||
+                (cells.length === 1 && LIMITED_HEADER_RE.test(plainText(cells[0].html)))) {
                 const header = plainText(cells.map((c) => c.html).join(''));
                 const m = header.match(LIMITED_HEADER_RE);
                 const e = header.match(ELEMENT_HEADER_RE);
@@ -208,15 +215,19 @@ function parseLimitedTables(html) {
             }
             if (current) {
                 cells.forEach((c) => {
-                    const names = splitNameCell(c.html);
+                    // 整格與機率 UP 名單的一個名稱相符時，名單和屬性都保留名稱內的半形空白。
+                    const text = cellText(c.html).trim();
+                    const name = text.replace(/\s+/g, ' ');
+                    const singleName = name.includes(' ') && !/[　\u0001]/.test(text) && upNames.has(name);
+                    const names = singleName ? [name] : splitNameCell(c.html);
                     current.names.push(...names);
                     if (current.element) names.forEach((n) => { elementOf[n] = current.element; });
-                    else Object.assign(elementOf, cellElements(c.html));
+                    else Object.assign(elementOf, cellElements(c.html, singleName));
                 });
             }
         }
         // 這張表前面的特別造型：記在這張表的第一份名單，全部讀完再加 (見下面)
-        if (limited[before]) specials.push({ list: limited[before], names: rateUpSpecials(lead), rateUp: true });
+        if (limited[before]) specials.push({ list: limited[before], names: forms, rateUp: true });
     }
     // 「介紹在轉蛋中登場的期間限定角色」段落：那期才有的特別造型 (「日本國家足球隊」造型的聖德芬)，表格裡沒有
     if (limited.length > 0) periodSections(html).forEach(({ gacha, names }) => {
