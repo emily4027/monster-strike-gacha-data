@@ -38,7 +38,7 @@ on:
 # 權限依各 job 的用途給；沒寫的 job 只能讀
 #   contents: write       commit scraper/log.md、scraper/seen.json、characters.json、pools.json；推 pools-update 分支
 #   pull-requests: write  開卡池 PR
-#   issues: write         卡池只有需要手動處理的事時開 issue
+#   issues: write         卡池或解禁公告需要手動確認時開 issue
 permissions:
   contents: read
 
@@ -132,6 +132,47 @@ jobs:
           # 執行中有人手動 push 也不會失敗：先接上 main 最新的 commit 再推
           git pull --rebase --autostash --quiet origin main
           git push
+
+      # 用獨立工作目錄，測試、開 issue 或推送失敗都不會把未發布的名冊帶進後續步驟。
+      - name: 讀取解禁公告並補上角色形態
+        timeout-minutes: 3
+        env:
+          GH_TOKEN: ${{ github.token }}
+          UNLOCK_REPORT_DIR: ${{ runner.temp }}/unlock-reports
+        run: |
+          set -euo pipefail
+          PR="$(gh pr list --head pools-update --state open --json number --jq '.[0].number // empty')"
+          if [ -n "$PR" ]; then
+            echo "卡池 PR #$PR 尚未關閉，暫緩解禁公告，不記已讀"
+            exit 0
+          fi
+          mkdir "$UNLOCK_REPORT_DIR"
+          git worktree add --detach "$RUNNER_TEMP/unlock" HEAD
+          cd "$RUNNER_TEMP/unlock"
+          # 部分文章讀取失敗時仍處理成功的文章，最後回報失敗。
+          status=0
+          node scraper/unlock.js || status=$?
+          if [ "$status" != 0 ] && [ "$status" != 2 ]; then exit "$status"; fi
+          for body in "$UNLOCK_REPORT_DIR"/*.md; do
+            [ -f "$body" ] || continue
+            slug="$(basename "$body" .md)"
+            title="解禁公告需要確認 ($slug)"
+            # 開完 issue 但推送失敗時，下次重試也不重開已關閉的 issue。
+            titles="$(gh issue list --state all --search "in:title $slug" --json title --jq '.[].title')"
+            if ! grep -Fxq "$title" <<< "$titles"; then
+              gh issue create --title "$title" --body-file "$body"
+            fi
+          done
+          git add characters.json scraper/unlock-seen.json
+          if ! git diff --staged --quiet; then
+            node --test tests/roster.test.js tests/unlock.test.js
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -m "名冊：依解禁公告補上角色形態 ($(TZ=Asia/Taipei date +%F))"
+            git push origin HEAD:main
+            git -C "$GITHUB_WORKSPACE" merge --ff-only "$(git rev-parse HEAD)"
+          fi
+          exit "$status"
 
       # 給網頁讀的共用資料 (live/)：放在爬蟲和寫回名冊之後、切分支的卡池 PR 之前
       - name: 發布共用資料給網頁
