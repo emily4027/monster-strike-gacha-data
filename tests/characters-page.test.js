@@ -105,6 +105,8 @@ test('編輯模式：不在任何卡池不算有狀況，排在真正要確認�
     const names = () => get('catalog-list').querySelectorAll('.catalog-name').map((n) => n.textContent);
     const filter = (value) => { get('issue-filter').value = value; get('issue-filter').dispatch('change'); return names(); };
     assert.match(get('summary').textContent, /有狀況 2 隻$/);
+    assert.deepEqual(names(), ['爬蟲剛加的', '沒有屬性又不在卡池']);   // 一進來先看「待處理」
+    get('roster-view-all').dispatch('click');
     assert.deepEqual(names(), ['爬蟲剛加的', '沒有屬性又不在卡池', '不在卡池', '正常角色']);
     assert.deepEqual(filter('issues'), ['爬蟲剛加的', '沒有屬性又不在卡池']);
     assert.deepEqual(filter('nopool'), ['沒有屬性又不在卡池', '不在卡池']);

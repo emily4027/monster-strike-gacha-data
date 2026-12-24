@@ -11,8 +11,8 @@
     <script>(function () { try { var t = localStorage.getItem('ms.shared.theme'); if (t === 'light' || t === 'dark') document.documentElement.setAttribute('data-theme', t); } catch (e) {} })();</script>
     <!-- 工具組共用風格（由工具箱提供，改一處五個工具一起變） -->
     <link rel="stylesheet" href="/monster-strike-toolbox/theme.css?v=1.23.1">
-    <link rel="stylesheet" href="css/style.css?v=1.28.0">
-    <link rel="stylesheet" href="css/characters.css?v=1.28.0">
+    <link rel="stylesheet" href="css/style.css?v=1.30.0">
+    <link rel="stylesheet" href="css/characters.css?v=1.30.0">
 </head>
 <body class="ms-page ms-compact gacha-data">
 
@@ -98,16 +98,20 @@
             </div>
             <div class="section-card ms-card">
                 <div id="source-notice" class="source-notice" role="alert" hidden></div>
+                <div class="roster-tabs edit-only" role="group" aria-label="要看哪些角色">
+                    <button type="button" id="roster-view-todo" class="roster-tab" aria-pressed="true">待處理</button>
+                    <button type="button" id="roster-view-dupes" class="roster-tab" aria-pressed="false">疑似重複</button>
+                    <button type="button" id="roster-view-all" class="roster-tab" aria-pressed="false">全部</button>
+                </div>
                 <div class="filter-grid">
                     <div class="catalog-search">
                         <label for="search-input" class="form-label">搜尋角色</label>
                         <input type="search" id="search-input" class="form-control" placeholder="搜尋名稱、形態或圖鑑編號" autocomplete="off">
                     </div>
                     <div class="edit-only">
-                        <label for="issue-filter" class="form-label">狀況</label>
+                        <label for="issue-filter" class="form-label">只看某種狀況</label>
                         <select id="issue-filter" class="form-select">
-                            <option value="">全部角色（有狀況的排前面）</option>
-                            <option value="issues">只看有狀況的</option>
+                            <option value="">不限狀況</option>
                             <option value="conflict">和名冊衝突、還沒套用</option>
                             <option value="new">爬蟲新增、還沒確認</option>
                             <option value="missing">抽卡紀錄有、名冊沒有</option>
@@ -177,13 +181,22 @@
                 </div>
                 <p id="catalog-active-filters" class="normal-only" hidden></p>
                 <p id="summary" class="summary" role="status" aria-live="polite" aria-atomic="true"></p>
+                <div id="roster-undo" class="roster-undo edit-only" hidden></div>
+                <div id="roster-tools" class="roster-tools edit-only" hidden></div>
                 <datalist id="roster-names"></datalist>
                 <datalist id="fix-names"></datalist>
                 <datalist id="pool-names"></datalist>
                 <div id="catalog-list" class="catalog-list"></div>
                 <p id="empty-message" class="empty-message" hidden></p>
+                <!-- 編輯模式的操作列：存檔結果、勾選的角色。黏在畫面底部，捲到清單最後時排在清單後面 -->
+                <div id="roster-bar" class="roster-bar" hidden>
+                    <div id="roster-message" class="roster-message" role="status"></div>
+                    <div id="roster-message-actions" class="roster-bar-actions"></div>
+                    <div id="roster-selection" class="roster-selection" role="group" aria-label="勾選的角色" hidden></div>
+                </div>
             </div>
         </main>
+        <dialog id="merge-dialog" class="merge-dialog" aria-labelledby="merge-title"></dialog>
 
         <footer class="site-footer ms-footer">
             <div>
@@ -197,12 +210,12 @@
     </div>
 
     <!-- async：登入服務連線慢時不要拖住整頁 -->
-    <script type="module" src="js/firebase.js?v=1.28.0" async></script>
-    <script src="pools.js?v=1.28.0" defer></script>
-    <script src="roster.js?v=1.28.0" defer></script>
-    <script src="js/catalog.js?v=1.28.0" defer></script>
+    <script type="module" src="js/firebase.js?v=1.30.0" async></script>
+    <script src="pools.js?v=1.30.0" defer></script>
+    <script src="roster.js?v=1.30.0" defer></script>
+    <script src="js/catalog.js?v=1.30.0" defer></script>
     <script src="/monster-strike-toolbox/shared/shared.js?v=1.21.0" defer></script>
-    <script src="js/common.js?v=1.28.0" defer></script>
-    <script src="js/characters-page.js?v=1.28.0" defer></script>
+    <script src="js/common.js?v=1.30.0" defer></script>
+    <script src="js/characters-page.js?v=1.30.0" defer></script>
 </body>
 </html>

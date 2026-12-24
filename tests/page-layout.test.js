@@ -11,7 +11,8 @@ const required = {
         eventModal event-modal-title event-modal-body toast-message`,
     characters: `admin-badge edit-mode-btn source-notice search-input issue-filter account-filter sort-select
         name-mode-select pool-filter tag-filter-group tag-filter-honke tag-filter-collab
-        tag-filter-free summary edit-intro roster-names fix-names pool-names catalog-list
+        tag-filter-free summary edit-intro roster-view-todo roster-view-dupes roster-view-all roster-undo roster-tools
+        roster-bar roster-message roster-selection merge-dialog roster-names fix-names pool-names catalog-list
         empty-message`,
     owned: `owned-title owned-success owned-error owned-local-notice owned-retry owned-reset-local
         owned-editor account-select account-count unit-add-toggle accounts-empty owned-units unit-add

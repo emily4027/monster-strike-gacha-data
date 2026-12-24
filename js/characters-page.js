@@ -17,7 +17,7 @@ document.addEventListener('DOMContentLoaded', () => {
     // =====================================================
 
     const {
-        buildAliasMap, buildCatalog, listAccounts, sortCatalog, groupByPool, filterByQuery, findSimilarNames,
+        buildAliasMap, buildCatalog, listAccounts, sortCatalog, groupByPool, filterByQuery, findSimilarNames, findDuplicates,
         poolOf, findNameFixTarget
     } = window.Catalog;
     const {
@@ -62,6 +62,14 @@ document.addEventListener('DOMContentLoaded', () => {
         adminBadge: $('admin-badge'),
         editBtn: $('edit-mode-btn'),
         issueFilter: $('issue-filter'),
+        views: { todo: $('roster-view-todo'), dupes: $('roster-view-dupes'), all: $('roster-view-all') },
+        undo: $('roster-undo'),
+        tools: $('roster-tools'),
+        bar: $('roster-bar'),
+        message: $('roster-message'),
+        messageActions: $('roster-message-actions'),
+        selection: $('roster-selection'),
+        merge: $('merge-dialog'),
         rosterNames: $('roster-names'),
         fixNames: $('fix-names'),
         poolNames: $('pool-names')
@@ -79,6 +87,14 @@ document.addEventListener('DOMContentLoaded', () => {
     let roster = null;        // 角色名冊 (characters.json 套上管理員的修改)：{ base, edits, data, names }
     let elementTable = {};    // 名冊以外的角色 (elements.json)：抽卡紀錄裡的這些名稱不算「名冊沒有」
     let editMode = false;     // 管理員的編輯模式：清單換成整份名冊
+    let rosterView = 'todo';  // 編輯模式的分頁：todo 待處理 | dupes 疑似重複 | all 全部
+    const picked = new Map(); // 編輯模式勾選的角色：編號 (沒有編號的用名稱) → 角色。換搜尋字、換分頁都留著
+    let duplicates = null;    // 疑似重複的結果 (名冊、紀錄、名稱修正變動時重算)
+    let merge = null;         // 合併視窗目前的選擇
+    let message = null;       // 編輯模式底部操作列的訊息
+    let undoOpen = false;     // 「最近的合併」有沒有展開
+    let undoing = false;
+    let confirming = false;
     let rosterSimilar = null; // 名冊裡只差一個字的名稱 (名冊變動時重算)
     let openName = '';        // 存檔後重新渲染時，維持展開這個角色
     let source = 'pending';   // pending (確認登入中) | local | cloud | cloud-error
@@ -126,19 +142,24 @@ document.addEventListener('DOMContentLoaded', () => {
     // 4. 登入與管理員的名稱修正
     // =====================================================
     // 管理員的名稱修正：transaction 裡讀最新的 shared/characters，套用修改後寫回 (不會蓋掉其他管理員剛存的修改)
-    async function saveNameFix(op, keepOpen) {
-        if (!isAdmin) return;
+    // errorBox：有給時失敗原因寫在裡面，不跳訊息。回傳有沒有存成功
+    async function saveNameFix(op, keepOpen, errorBox) {
+        if (!isAdmin) return false;
         try {
             nameFixes = readNameFixes(await S.saveNameFix(op));
             openName = keepOpen || '';
             updateSimilar();
             render();
+            return true;
         } catch (e) {
             console.error('[FIX] 名稱修正存檔失敗', e);
             const denied = e && e.code === 'permission-denied';
-            alert(denied
+            const text = denied
                 ? '沒有寫入權限。請確認 Firestore 規則允許管理員寫入 shared/characters（見 README）。'
-                : `存檔失敗：${(e && e.message) || e}`);
+                : `存檔失敗：${(e && e.message) || e}`;
+            if (errorBox) errorBox.textContent = text;
+            else alert(text);
+            return false;
         }
     }
 
@@ -531,8 +552,15 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     // =====================================================
-    // 5-1. 編輯模式 (管理員)：整份角色名冊，有狀況的排前面
+    // 5-1. 編輯模式 (管理員)：整份角色名冊
+    //   上方分頁：待處理 | 疑似重複 | 全部；「只看某種狀況」選了就蓋過分頁
+    //   每隻前面可以勾選：勾兩隻合併 (5-2)、一次確認好幾隻新角色 (5-3)
     // =====================================================
+    const VIEWS = { todo: '待處理', dupes: '疑似重複', all: '全部' };
+    // 清單上的短標籤；完整說明在展開後的表單最上面
+    const ISSUE_LABELS = { conflict: '和名冊衝突', new: '爬蟲新增', missing: '名冊沒有', pending: '等編號', nopool: '還沒有卡池資料', noelement: '沒有屬性', similar: '疑似重複', dupform: '形態重複', outside: '名冊以外' };
+    const UNDO_LIMIT_TEXT = '爬蟲下次寫回名冊前都能復原（一天三次），寫回後就不行';
+
     function setEditMode(on) {
         editMode = on;
         document.body.classList.toggle('edit-mode', on);
@@ -541,6 +569,14 @@ document.addEventListener('DOMContentLoaded', () => {
         els.editBtn.classList.toggle('btn-primary', on);
         els.editBtn.classList.toggle('btn-outline-primary', !on);
         openName = '';
+        picked.clear();
+        showMessage('');
+        render();
+    }
+
+    function setView(view) {
+        rosterView = view;
+        els.issueFilter.value = '';
         render();
     }
 
@@ -570,6 +606,7 @@ document.addEventListener('DOMContentLoaded', () => {
     function setRoster(next) {
         roster = next;
         rosterSimilar = null;
+        duplicates = null;
         updateSimilar();
         els.rosterNames.replaceChildren(...next.data.characters.map((c) => {
             const o = el('option');
@@ -587,8 +624,9 @@ document.addEventListener('DOMContentLoaded', () => {
         return S.loadPools({ rawData: S.loadPoolsData ? committedPools : undefined, rawVariant: true });
     }
 
-    // 存一個修改；成功後卡池的名稱和屬性顏色也跟著更新
+    // 存一個修改；成功後卡池的名稱和屬性顏色也跟著更新。回傳有沒有存成功
     async function saveRosterOp(op, keepOpen, errorBox, openedBase) {
+        let saved = false;
         try {
             let poolBase;
             if (op.type === 'pool' || op.type === 'unpool') {
@@ -605,7 +643,9 @@ document.addEventListener('DOMContentLoaded', () => {
                     op = { ...op, variant: '' };
                 }
             }
-            setRoster(await S.saveRosterOp(op, openedBase, poolBase));
+            const next = await S.saveRosterOp(op, openedBase, poolBase);
+            saved = true;
+            setRoster(next);
             openName = keepOpen || '';
             pools = await loadPagePools(poolBase);
             limitedOf = buildLimitedLookup(pools);
@@ -616,33 +656,21 @@ document.addEventListener('DOMContentLoaded', () => {
         } catch (e) {
             console.error('[ROSTER] 名冊存檔失敗', e);
             const denied = e && e.code === 'permission-denied';
-            const text = denied ? '沒有寫入權限（需要用管理員帳號登入）。' : `存不了：${(e && e.message) || e}`;
+            const text = denied ? '沒有寫入權限（需要用管理員帳號登入）。'
+                : saved ? '已經存檔，但畫面沒有更新，請重新整理頁面。' : `存不了：${(e && e.message) || e}`;
             if (errorBox) errorBox.textContent = text;
             else alert(text);
-            return false;
+            return saved;
         }
     }
 
-    function renderRoster() {
-        if (!roster) {
-            els.summary.textContent = '';
-            els.list.replaceChildren();
-            els.empty.hidden = false;
-            els.empty.textContent = '讀不到角色名冊，請重新整理頁面再試一次。';
-            return;
-        }
+    const rowKey = (c) => c.id || `:${poolKey(c.name)}`;
+    const charLabel = (c) => (c.id ? `${c.id}「${c.name}」` : `「${c.name}」`);
+
+    // 整份名冊和狀況 (含疑似重複、形態重複)。回傳 { rows, groups }
+    //   groups：疑似重複的分組。兩隻疑似同一隻 { a, b, reason }，或一隻裡面形態重複 { a, dup }
+    function rosterRows() {
         const data = roster.data;
-        const filter = els.issueFilter.value;
-        if (filter === 'outside') {
-            const unfixed = ({ character }) => fixedName(character.name) === character.name;
-            const all = Roster.outsideRows(data, roster.edits, elementTable).filter(unfixed);
-            const search = els.search.value;
-            const shown = poolKey(search) ? Roster.outsideRows(data, roster.edits, elementTable, search).filter(unfixed) : all;
-            els.summary.textContent = `名冊以外的角色 ${all.length} 隻`
-                + (shown !== all ? `（符合條件 ${shown.length} 隻）` : '');
-            showRosterRows(shown);
-            return;
-        }
         if (!rosterSimilar) rosterSimilar = findSimilarNames(data.characters.map((c) => c.name));
         const inPoolKeys = new Set(pools.flatMap((p) => p.chars).map(poolKey));
         const poolConflicts = committedPools && Roster.poolEditConflicts
@@ -654,41 +682,155 @@ document.addEventListener('DOMContentLoaded', () => {
             recordNames: buildCatalog(records, { rename: fixedName, index: currentRosterIndex() })
                 .map((e) => e.name).filter((n) => !isOutsideRoster(n))
         });
+        const byKey = new Map(rows.map((r) => [rowKey(r.character), r]));
+        const missing = rows.filter((r) => r.character.missing).map((r) => r.character);
+        const cacheKey = missing.map((c) => c.name).join('|');
+        if (!duplicates || duplicates.key !== cacheKey || duplicates.fixes !== nameFixes) {   // 名冊、紀錄、名稱修正有變才重算
+            duplicates = { key: cacheKey, fixes: nameFixes, pairs: findDuplicates(data, {
+                similarOf: rosterSimilar, missing,
+                // 還沒有編號的名稱：看「管理員：名稱修正」標過的不同角色
+                isDistinct: (a, b) => (!a.id || !b.id) && isDistinct(nameFixes, a.name, b.name)
+            }) };
+        }
+        const { pairs } = duplicates;
+        pairs.forEach(({ a, b, reason }) => [[a, b], [b, a]].forEach(([c, other]) => {
+            const row = byKey.get(rowKey(c));
+            if (!row || row.issues.some((i) => i.type === 'similar' && (i.others || []).includes(other.id))) return;
+            row.issues.push({ type: 'similar', text: `可能和「${other.name}」是同一隻：${reason}`, others: [other.id].filter(Boolean) });
+        }));
+        const groups = [...pairs];
+        rows.forEach((r) => Roster.duplicateForms(r.character).forEach((dup) => {
+            r.issues.push({ type: 'dupform', text: dupFormText(dup) });
+            if (r.character.id) groups.push({ a: r.character, dup });
+        }));
         // 「不在任何卡池」多半是刻意補的角色，不算要確認的狀況；用自己的篩選看，排在真正要確認的後面
-        const isIssue = (r) => r.issues.some((i) => i.type !== 'pending' && i.type !== 'nopool');
         rows.sort((a, b) => isIssue(b) - isIssue(a));
-        const byFilter = !filter ? rows
-            : filter === 'issues' ? rows.filter(isIssue)
-            : filter === 'nodex' ? rows.filter((r) => !r.character.missing && !Roster.hasDexNumbers(r.character))
-            : rows.filter((r) => r.issues.some((i) => i.type === filter));
-        const q = poolKey(els.search.value);
-        // 編輯模式的搜尋：名稱 (含別名、形態名稱) 照舊；另外納入譯名與圖鑑編號
-        const matches = (r) => Roster.namesOf(r.character).some((n) => poolKey(n).includes(q))
-            || filterByQuery([{ name: r.character.name, ...searchInfo(r.character) }], els.search.value).length > 0;
-        const shown = !q ? byFilter : byFilter.filter(matches);
+        return { rows, groups, byKey };
+    }
+    const isIssue = (r) => r.issues.some((i) => i.type !== 'pending' && i.type !== 'nopool');
 
-        els.summary.textContent = `名冊 ${data.characters.length} 隻角色・有狀況 ${rows.filter(isIssue).length} 隻`
-            + (shown.length !== rows.length ? `（符合條件 ${shown.length} 隻）` : '');
-        showRosterRows(shown);
+    const formTextOf = (f) => `${f.name || (f.tr ? `${f.tr}（譯名）` : '（沒有名稱）')}${f.no ? `・No.${f.no}` : ''}`;
+    const dupFormText = ({ forms }) => `「${forms[0].form || forms[1].form || '形態'}」記了兩次：${forms.map(formTextOf).join('、')}`;
+
+    function renderRoster() {
+        if (!roster) {
+            els.summary.textContent = '';
+            els.list.replaceChildren();
+            els.empty.hidden = false;
+            els.empty.textContent = '讀不到角色名冊，請重新整理頁面再試一次。';
+            return;
+        }
+        const data = roster.data;
+        const filter = els.issueFilter.value;
+        const search = els.search.value;
+        const { rows, groups, byKey } = rosterRows();
+        const unfixed = ({ character }) => fixedName(character.name) === character.name;
+        const outside = Roster.outsideRows(data, roster.edits, elementTable).filter(unfixed);
+        const ofFilter = (type) => (type === 'issues' ? rows.filter(isIssue)
+            : type === 'outside' ? outside
+            : type === 'nodex' ? rows.filter((r) => !r.character.missing && !Roster.hasDexNumbers(r.character))
+            : rows.filter((r) => r.issues.some((i) => i.type === type)));
+        renderViews({ todo: ofFilter('issues').length, dupes: groups.length, all: rows.length }, ofFilter);
+        renderUndo();
+        syncPicked(byKey);
+
+        if (filter === 'outside') {
+            const shown = poolKey(search) ? Roster.outsideRows(data, roster.edits, elementTable, search).filter(unfixed) : outside;
+            els.summary.textContent = `名冊以外的角色 ${outside.length} 隻`
+                + (shown !== outside ? `（符合條件 ${shown.length} 隻）` : '');
+            showRosterRows(shown);
+            return;
+        }
+        const q = poolKey(search);
+        // 編輯模式的搜尋：名稱 (含別名、形態名稱) 照舊；另外納入譯名與圖鑑編號
+        const matches = (c) => !q || Roster.namesOf(c).some((n) => poolKey(n).includes(q))
+            || filterByQuery([{ name: c.name, ...searchInfo(c) }], search).length > 0;
+        const total = `名冊 ${data.characters.length} 隻角色・有狀況 ${rows.filter(isIssue).length} 隻`;
+        if (!filter && rosterView === 'dupes') {
+            const shown = groups.filter((g) => matches(g.a) || (g.b && matches(g.b)));
+            els.summary.textContent = total + (q ? `（符合條件 ${shown.length} 組）` : '');
+            showRosterRows(shown, (g) => renderDupeGroup(g, byKey), groups.length ? '' : '目前沒有疑似重複的角色。發現有重複時，在「全部」勾兩隻就能合併。');
+            return;
+        }
+        const byFilter = filter ? ofFilter(filter) : rosterView === 'todo' ? ofFilter('issues') : rows;
+        const shown = byFilter.filter((r) => matches(r.character));
+        els.summary.textContent = total + (q || filter ? `（符合條件 ${shown.length} 隻）` : '');
+        showRosterRows(shown, renderRosterRow, !q && !filter && rosterView === 'todo' ? '都處理完了，沒有要確認的角色。' : '');
+        // 在別的分頁找不到，但整份名冊裡有
+        const inAll = shown.length || !q ? 0 : rows.filter((r) => matches(r.character)).length;
+        if (inAll) els.empty.appendChild(smallButton(`在「全部」裡有 ${inAll} 隻`, 'btn-link', () => setView('all')));
     }
 
-    function showRosterRows(shown) {
-        els.list.replaceChildren(...shown.map(renderRosterRow));
+    function renderViews(counts, ofFilter) {
+        const filter = els.issueFilter.value;
+        Object.entries(VIEWS).forEach(([view, text]) => {
+            const button = els.views[view];
+            const on = !filter && rosterView === view;
+            button.replaceChildren(el('span', '', text), el('span', 'roster-tab-count', String(counts[view])));
+            button.setAttribute('aria-pressed', String(on));
+            button.classList.toggle('active', on);
+        });
+        [...els.issueFilter.options].forEach((o) => {
+            if (!o.value) return;
+            o.dataset.text = o.dataset.text || o.textContent;
+            o.textContent = `${o.dataset.text}（${ofFilter(o.value).length}）`;
+        });
+    }
+
+    function showRosterRows(shown, renderRow = renderRosterRow, emptyText = '') {
+        els.list.replaceChildren(...shown.map(renderRow));
         els.empty.hidden = shown.length > 0;
-        els.empty.textContent = shown.length > 0 ? '' : '沒有符合的角色。';
+        els.empty.textContent = shown.length > 0 ? '' : emptyText || '沒有符合的角色。';
+        // 一次勾好全部的爬蟲新增
+        const fresh = shown.map((r) => r.character).filter((c) => c && c.new);
+        els.tools.hidden = fresh.length < 2;
+        els.tools.replaceChildren(...(fresh.length < 2 ? [] : [
+            smallButton(`勾選全部爬蟲新增（${fresh.length}）`, 'btn-outline-secondary', () => {
+                fresh.forEach((c) => picked.set(rowKey(c), c));
+                els.list.querySelectorAll('.roster-pick').forEach((box) => { box.checked = picked.has(box.value); });
+                renderBar();
+            }),
+            el('span', 'hint', '確認都不是既有角色的另一種寫法，再按「都是新角色」')
+        ]));
     }
 
     function renderRosterRow(row) {
         const c = row.character;
+        const wrap = el('div', 'roster-row');
+        const box = el('input', 'form-check-input roster-pick');
+        box.type = 'checkbox';
+        box.value = rowKey(c);
+        box.checked = picked.has(box.value);
+        box.setAttribute('aria-label', `勾選「${c.name}」`);
+        box.addEventListener('change', () => {
+            if (box.checked) picked.set(box.value, c);
+            else picked.delete(box.value);
+            // 同一隻可能在「疑似重複」的好幾組裡
+            els.list.querySelectorAll('.roster-pick').forEach((other) => { if (other.value === box.value) other.checked = box.checked; });
+            renderBar();
+        });
+        // 鍵盤：勾好兩隻按 Enter 直接開啟合併，不用一路 Tab 到畫面底部
+        box.addEventListener('keydown', (e) => {
+            if (e.key !== 'Enter' || picked.size !== 2) return;
+            e.preventDefault();
+            openMerge(...picked.values());
+        });
+        const check = el('label', 'roster-check');
+        check.appendChild(box);
+        wrap.appendChild(check);
+
         const details = el('details', 'catalog-item');
         const summary = el('summary', 'catalog-summary');
         const main = el('div', 'catalog-main');
         main.appendChild(el('span', `catalog-name ${elementClass(c.name)}`, c.name));
         if (c.id) main.appendChild(el('span', 'roster-id', c.id));
-        const limited = limitedOf(c.name);
-        if (limited) main.appendChild(el('span', 'pool-badge pool-limited', `${isPeriodPool(limited) || c.kind === 'period' ? '期間限定' : '限定'}：${limited}`));
-        else if (c.kind) main.appendChild(el('span', `pool-badge pool-${c.kind === 'collab' ? 'collab' : 'limited'}`, Roster.KINDS[c.kind]));
-        row.issues.forEach((i) => main.appendChild(el('span', `issue-badge issue-${i.type}`, i.text)));
+        const kind = kindOf(c);
+        if (kind) main.appendChild(el('span', `pool-badge pool-${kind.type}`, kind.text));
+        row.issues.forEach((i) => {
+            const badge = el('span', `issue-badge issue-${i.type}`, ISSUE_LABELS[i.type] || i.text);
+            badge.title = i.text;
+            main.appendChild(badge);
+        });
         summary.appendChild(main);
         details.appendChild(summary);
         details.addEventListener('toggle', () => {
@@ -697,9 +839,467 @@ document.addEventListener('DOMContentLoaded', () => {
             details.appendChild(renderRosterForm(row));
         });
         if (openName && c.name === openName) details.open = true;
-        return details;
+        wrap.appendChild(details);
+
+        if (c.new && c.id) {
+            wrap.classList.add('has-quick');
+            const others = row.issues.filter((i) => i.type === 'similar').flatMap((i) => i.others || []);
+            const quick = smallButton('是新角色', 'btn-outline-primary roster-quick', () => confirmNew([c], others.map((id) => [c.id, id])));
+            quick.setAttribute('aria-label', `「${c.name}」是新角色`);
+            if (others.length) quick.title = '同時記成和疑似重複的那隻是不同角色';
+            wrap.appendChild(quick);
+        }
+        return wrap;
     }
 
+    // 類別標籤 → { type: 顏色, text }；沒有類別也不在卡池回傳 null
+    function kindOf(c) {
+        const limited = limitedOf(c.name);
+        if (limited) return { type: 'limited', text: `${isPeriodPool(limited) || c.kind === 'period' ? '期間限定' : '限定'}：${limited}` };
+        return c.kind ? { type: c.kind === 'collab' ? 'collab' : 'limited', text: Roster.KINDS[c.kind] } : null;
+    }
+
+    // 「疑似重複」的一組：原因、按鈕，下面是那兩隻 (或那一隻) 的列，照樣可以勾選和展開
+    function renderDupeGroup(g, byKey) {
+        const box = el('section', 'dupe-group');
+        const head = el('div', 'dupe-head');
+        const actions = el('div', 'dupe-actions');
+        const error = el('div', 'roster-error');
+        error.setAttribute('role', 'alert');
+        if (g.dup) {
+            head.appendChild(el('p', 'dupe-reason', dupFormText(g.dup)));
+            actions.append(...dupFormButtons(g.dup, (no) => saveForms(g.a, Roster.collapseForms(g.a, g.dup, no), error)));
+        } else {
+            head.appendChild(el('p', 'dupe-reason', `可能是同一隻：${g.reason}`));
+            actions.appendChild(smallButton('比較並合併', 'btn-accent', () => openMerge(g.a, g.b)));
+            actions.appendChild(smallButton('是不同角色', 'btn-outline-secondary', async () => {
+                const ok = g.a.id && g.b.id ? await saveRosterOp({ type: 'distinct', a: g.a.id, b: g.b.id }, '', error)
+                    : await saveNameFix({ type: 'distinct', a: g.a.name, b: g.b.name }, '', error);
+                if (ok) showMessage(`已記下「${g.a.name}」和「${g.b.name}」是不同角色，之後不再列出。`);
+            }));
+        }
+        head.appendChild(actions);
+        box.append(head, error);
+        [g.a, g.b].filter(Boolean).forEach((c) => {
+            const row = byKey.get(rowKey(c));
+            if (row) box.appendChild(renderRosterRow(row));
+        });
+        return box;
+    }
+
+    // 合成一筆的按鈕；兩邊圖鑑編號不同時要選留哪一個 (onPick 收到要留的編號)
+    function dupFormButtons(dup, onPick) {
+        return (dup.numbers || [undefined]).map((no) => {
+            const button = smallButton(no ? `合成一筆，留 No.${no}` : '合成一筆', 'btn-accent', () => onPick(no));
+            button.title = `留下：${formTextOf({ ...dup.result, ...(no ? { no } : {}) })}`;
+            return button;
+        });
+    }
+
+    async function saveForms(c, character, error) {
+        const ok = await saveRosterOp({ type: 'save', id: c.id, character, shown: c }, '', error, roster.base);
+        if (ok) showMessage(`「${c.name}」重複的形態已經合成一筆。`);
+    }
+
+    // =====================================================
+    // 5-2. 合併：並排比較、選留哪一隻、先看合併後的樣子，之後可以復原
+    // =====================================================
+    // 預設留下的排前面：有編號 → 已確認 (不是爬蟲新增) → 有形態資料 → 編號較舊
+    function mergeOrder(a, b) {
+        const score = (c) => [!c.id, !!c.new, !(c.forms || []).length, c.id || ''];
+        const x = score(a);
+        const y = score(b);
+        const i = x.findIndex((v, n) => v !== y[n]);
+        return i < 0 || x[i] < y[i] ? [a, b] : [b, a];
+    }
+
+    const isKnown = (c) => !!c.id || !!c.pending || isOutsideRoster(c.name);
+    // 留下 into 時，from 的名稱可以怎麼處理
+    function mergeChoices(from, into) {
+        const list = [];
+        if (into.id) list.push('alias', 'form');
+        if (from.missing && isKnown(into)) list.push('fix');
+        return list;
+    }
+
+    const sameName = (a, b) => poolKey(a) === poolKey(b);
+    const formsOf = (c) => (Array.isArray(c.forms) ? c.forms : []).filter(Boolean);
+    // 名稱已經記在其中一隻的形態裡：不用再問要當別名還是形態
+    const knownForm = (from, into) => [...formsOf(into), ...formsOf(from)].find((f) => sameName(f.name, from.name));
+    // 「傾國聖誕姬 妲己」這種有稱號、最後的名字和對方一樣的，多半是形態的名稱
+    function guessAs(from, into) {
+        const choices = mergeChoices(from, into);
+        if (!choices.includes('alias')) return choices[0] || '';
+        const words = from.name.trim().split(/\s+/);
+        return words.length > 1 && poolKey(into.name).endsWith(poolKey(words.pop())) ? 'form' : 'alias';
+    }
+
+    function openMerge(a, b) {
+        const [into, from] = mergeOrder(a, b);
+        merge = { list: [into, from], into, from, as: guessAs(from, into), form: '', base: roster.base };
+        renderMerge();
+        els.merge.showModal();
+    }
+
+    function keepInMerge(c) {
+        merge.into = c;
+        merge.from = merge.list.find((x) => x !== c);
+        merge.as = guessAs(merge.from, c);
+        merge.form = '';
+        renderMerge();
+    }
+
+    const mergeOp = () => {
+        const { from, into, as, form } = merge;
+        return { type: 'merge', from: from.id || undefined, fromName: from.name, into: into.id,
+            as: knownForm(from, into) ? 'form' : as, ...(as === 'form' && Roster.FORMS.includes(form) ? { form } : {}), at: Date.now() };
+    };
+
+    // 照實際存檔的規則先算一次 → { character: 合併後的樣子 } 或 { error }
+    function previewMerge() {
+        try {
+            const { data } = Roster.applyEdits(roster.base, Roster.applyOp(roster.base, roster.edits, mergeOp()));
+            return { character: data.characters.find((c) => c.id === merge.into.id) };
+        } catch (e) {
+            return { error: e.message || String(e) };
+        }
+    }
+
+    const poolNamesOf = (c) => {
+        const keys = new Set(Roster.namesOf(c).map(poolKey));
+        return [...new Set(pools.filter((p) => p.chars.some((n) => keys.has(poolKey(n)))).map((p) => p.pool))];
+    };
+
+    // 看起來是不同角色的跡象
+    function mergeWarnings(a, b) {
+        const list = [];
+        if (a.element && b.element && a.element !== b.element) list.push(`屬性不同（${a.element}、${b.element}）`);
+        if (a.no && b.no && Number(a.no) !== Number(b.no)) list.push(`圖鑑編號不同（No.${a.no}、No.${b.no}）`);
+        const period = (c) => c.kind === 'period' || isPeriodPool(limitedOf(c.name) || '');
+        if (a.id && b.id && !a.new && !b.new && period(a) !== period(b)) list.push('一隻是期間限定、一隻不是。聖誕、新年等限定版在名冊裡是另一隻角色');
+        const last = (n) => poolKey(n.trim().split(/\s+/).pop());
+        if (last(a.name) !== last(b.name)) list.push(`名稱不同（「${a.name}」、「${b.name}」）`);
+        if (a.id && b.id && (roster.data.distinct || []).some((p) => p.includes(a.id) && p.includes(b.id))) list.push('你標過這兩隻是不同角色');
+        return list;
+    }
+
+    function formList(forms, isNew) {
+        const ul = el('ul', 'merge-forms');
+        forms.forEach((f) => {
+            const li = el('li', isNew && isNew(f) ? 'is-new' : '');
+            li.append(el('span', 'form-stage', f.form || '沒填哪一種'), el('span', 'form-name', formTextOf(f)));
+            ul.appendChild(li);
+        });
+        return ul;
+    }
+
+    // 一組單選；key 用來在重畫後把焦點放回同一個選項
+    function radio(name, key, checked, onPick, ...content) {
+        const wrap = el('label', 'merge-radio');
+        const input = el('input', 'form-check-input');
+        input.type = 'radio';
+        input.name = name;
+        input.value = key;
+        input.checked = checked;
+        input.dataset.focus = `${name}:${key}`;
+        input.addEventListener('change', () => onPick(key));
+        const text = el('span', 'merge-radio-text');
+        text.append(...content);
+        wrap.append(input, text);
+        return { wrap, input };
+    }
+
+    function renderMerge() {
+        const { list, from, into, as } = merge;
+        const focused = document.activeElement?.dataset?.focus;
+        const choices = mergeChoices(from, into);
+        const box = el('form', 'merge-box');
+        box.noValidate = true;
+        const head = el('div', 'merge-head');
+        const title = el('h3', 'ms-card-title', '合併成一隻');
+        title.id = 'merge-title';
+        head.append(title, smallButton('關閉', 'btn-outline-secondary', () => els.merge.close()));
+        const body = el('div', 'merge-body');
+
+        const warnings = choices.length ? mergeWarnings(...list) : [];
+        if (warnings.length) {
+            const warn = el('div', 'merge-warning');
+            warn.appendChild(el('strong', '', '可能是不同角色，請再確認'));
+            const ul = el('ul');
+            warnings.forEach((t) => ul.appendChild(el('li', '', t)));
+            warn.appendChild(ul);
+            body.appendChild(warn);
+        }
+
+        // 並排比較，同時選留哪一隻
+        const table = el('div', 'merge-compare');
+        table.setAttribute('role', 'radiogroup');
+        table.setAttribute('aria-label', '要留哪一隻');
+        table.appendChild(el('div', 'merge-label', '要留哪一隻'));
+        list.forEach((c, i) => {
+            const name = el('span', `catalog-name ${elementClass(c.name)}`, c.name);
+            const { wrap, input } = radio('merge-keep', String(i), c === into, () => keepInMerge(c), name,
+                el('span', 'roster-id', c.id || (c.pending ? '等編號' : c.outside ? '名冊以外' : '抽卡紀錄裡的名稱')));
+            input.disabled = !mergeChoices(list[1 - i], c).length;
+            input.autofocus = c === into;   // 打開時焦點在這裡，方向鍵就能換
+            if (c.new) wrap.querySelector('.merge-radio-text').appendChild(el('span', 'issue-badge issue-new', '爬蟲新增'));
+            wrap.classList.toggle('is-kept', c === into);
+            table.appendChild(wrap);
+        });
+        const compare = (text, values, differs) => {
+            if (!values.some((v) => (typeof v === 'string' ? v : v && v.children.length))) return;
+            table.appendChild(el('div', 'merge-label', text));
+            values.forEach((v) => {
+                const cell = el('div', `merge-cell${differs ? ' is-diff' : ''}`);
+                if (typeof v === 'string') cell.textContent = v || '—';
+                else cell.appendChild(v.children.length ? v : el('span', '', '—'));
+                table.appendChild(cell);
+            });
+        };
+        const differ = (key) => !!list[0][key] && !!list[1][key] && String(list[0][key]) !== String(list[1][key]);
+        const kindText = (c) => (Roster.KINDS[c.kind] || autoKindText(c)).replace('自動：', '').replace('不確定', '');
+        compare('屬性、類別', list.map((c) => [c.element, kindText(c)].filter(Boolean).join('・')), differ('element'));
+        compare('卡池', list.map((c) => poolNamesOf(c).join('、')));
+        compare('形態', list.map((c) => formList(formsOf(c))));
+        compare('別名', list.map((c) => (c.aliases || []).join('、')));
+        compare('圖鑑編號', list.map((c) => (c.no ? `No.${c.no}` : '')), differ('no'));
+        compare('第一次推出', list.map((c) => c.debut || ''));
+        body.appendChild(table);
+
+        // 不留的那隻，名稱要怎麼處理
+        const known = choices.includes('form') && knownForm(from, into);
+        if (!choices.length) {
+            body.appendChild(el('p', 'merge-note', '這兩隻都還沒有編號，不能合併。請先把其中一隻「加進名冊」，等爬蟲編號後再合併。'));
+        } else if (known) {
+            body.appendChild(el('p', 'merge-note', `「${from.name}」會記成它的${known.form || '形態'}名稱。`));
+        } else {
+            const set = el('fieldset', 'merge-as');
+            set.appendChild(el('legend', '', `「${from.name}」這個名稱是…`));
+            const texts = {
+                alias: ['同一隻的另一種寫法', '例如翻譯不同、少一個字。以後看到這個寫法也認得'],
+                form: ['它進化後的名稱', '例如獸神化、真獸神化的名稱'],
+                fix: ['打錯或簡寫', `把抽卡紀錄裡的「${from.name}」改成「${into.name}」`]
+            };
+            choices.forEach((key) => {
+                const { wrap } = radio('merge-as', key, as === key, () => { merge.as = key; renderMerge(); },
+                    el('span', 'merge-as-title', texts[key][0]), el('span', 'hint', texts[key][1]));
+                set.appendChild(wrap);
+                if (key !== 'form' || as !== 'form') return;
+                const stage = selectOf([['', '請選是哪一種形態'], ...Roster.FORMS.map((f) => [f, f]), ['unknown', '不確定']], merge.form);
+                stage.setAttribute('aria-label', '是哪一種形態');
+                stage.dataset.focus = 'merge-form';
+                stage.addEventListener('change', () => { merge.form = stage.value; renderMerge(); });
+                set.appendChild(stage);
+            });
+            body.appendChild(set);
+        }
+
+        const error = el('div', 'roster-error');
+        error.setAttribute('role', 'alert');
+        const fixing = as === 'fix' && !known;
+        let blocked = !choices.length;
+        if (choices.length && !fixing) {
+            const { character, error: reason } = previewMerge();
+            blocked = !character;
+            if (reason) error.textContent = `不能合併：${reason}`;
+            if (character) body.appendChild(renderMergeResult(character));
+        }
+        body.appendChild(el('p', 'merge-note', !choices.length ? '' : fixing
+            ? `所有人的抽卡紀錄都會在下次打開抽卡統計時改成「${into.name}」。之後可以取消修正，但已經改好的紀錄不會改回來。`
+            : `合併後可以復原：${UNDO_LIMIT_TEXT}。`));
+
+        const actions = el('div', 'merge-actions');
+        const submit = el('button', 'btn btn-accent', fixing ? '改成正確名稱' : warnings.length ? '還是要合併' : '合併');
+        submit.type = 'submit';
+        submit.disabled = blocked;
+        actions.append(submit, smallButton('取消', 'btn-outline-secondary', () => els.merge.close()));
+        const foot = el('div', 'merge-foot');
+        foot.append(error, actions);
+        box.append(head, body, foot);
+        box.addEventListener('submit', (e) => {
+            e.preventDefault();
+            submitMerge(error, submit, fixing);
+        });
+        // 重畫時留在原本捲到的位置和選項上
+        const scroll = els.merge.querySelector('.merge-body')?.scrollTop || 0;
+        els.merge.replaceChildren(box);
+        body.scrollTop = scroll;
+        if (focused) [...box.querySelectorAll('input'), ...box.querySelectorAll('select')].find((n) => n.dataset.focus === focused)?.focus();
+    }
+
+    function renderMergeResult(c) {
+        const { into } = merge;
+        const result = el('section', 'merge-result');
+        result.appendChild(el('h4', '', '合併後的樣子'));
+        const line = el('div', 'merge-result-name');
+        line.append(el('span', `catalog-name ${elementClass(c.name)}`, c.name), el('span', 'roster-id', c.id),
+            ...(c.element ? [el('span', '', c.element)] : []));
+        result.appendChild(line);
+        const before = formsOf(into).map((f) => JSON.stringify(f));
+        if (formsOf(c).length) result.appendChild(formList(formsOf(c), (f) => !before.includes(JSON.stringify(f))));
+        if ((c.aliases || []).length) result.appendChild(el('p', '', `別名：${c.aliases.join('、')}`));
+        const moved = poolNamesOf(merge.from);
+        if (moved.length) result.appendChild(el('p', '', `「${merge.from.name}」的卡池（${moved.join('、')}）會改算這隻的。`));
+        Roster.duplicateForms(c).forEach((dup) => result.appendChild(el('p', 'merge-tip', `${dupFormText(dup)}。合併後可以在「疑似重複」合成一筆。`)));
+        return result;
+    }
+
+    async function submitMerge(error, button, fixing) {
+        const { from, into, as, form, base } = merge;
+        error.textContent = '';
+        if (as === 'form' && !form && !knownForm(from, into)) {
+            error.textContent = '請選是哪一種形態';
+            els.merge.querySelector('select').focus();
+            return;
+        }
+        if (button.disabled) return;
+        button.disabled = true;
+        button.textContent = '存檔中…';
+        const ok = fixing ? await saveNameFix({ type: 'rename', from: from.name, to: into.name }, '', error)
+            : await saveRosterOp(mergeOp(), '', error, base);
+        if (!ok) {
+            button.disabled = false;
+            button.textContent = '再試一次';
+            return;
+        }
+        unpick([from, into]);
+        els.merge.close();
+        if (fixing) showMessage(`已把抽卡紀錄的「${from.name}」改成「${into.name}」。要取消：離開編輯模式，展開「${into.name}」按「取消修正」。`);
+        else showMessage(`已把「${from.name}」併進「${into.name}」。`, { undo: lastMerge(from, into) });
+    }
+
+    // 剛存好的這次合併 (key 認得是哪一次，別台重新合併過就不會復原到別人的)
+    const lastMerge = (from, into) => Roster.recentMerges(roster.base, roster.edits)
+        .find((m) => !m.blocked && m.into === into.id && (from.id ? m.from === from.id : !m.from && sameName(m.fromName, from.name)));
+
+    // 復原：先重讀名冊，確定爬蟲還沒寫回
+    async function undoMerge(m) {
+        if (undoing) return;
+        undoing = true;
+        try {
+            const fresh = await S.loadRoster(true);
+            const ok = await saveRosterOp({ type: 'unmerge', key: m.key }, '', messageBox, fresh.base);
+            if (ok) showMessage(`已復原，「${m.fromName}」又是獨立的一筆。`);
+            else {
+                setRoster(fresh);
+                render();
+            }
+        } catch (e) {
+            console.error('[ROSTER] 復原前重讀名冊失敗', e);
+            showMessage('讀不到最新的名冊，還沒有復原。請確認網路後再試一次。', { error: true });
+        } finally {
+            undoing = false;
+        }
+    }
+
+    // 還能復原的合併 (重新整理、換裝置也看得到)
+    function renderUndo() {
+        const list = roster.edits && Roster.recentMerges ? Roster.recentMerges(roster.base, roster.edits) : [];
+        els.undo.hidden = !list.length;
+        if (!list.length) { els.undo.replaceChildren(); return; }
+        const details = el('details');
+        details.open = undoOpen;
+        details.addEventListener('toggle', () => { undoOpen = details.open; });
+        const able = list.filter((m) => !m.blocked).length;
+        details.appendChild(el('summary', '', able ? `最近的合併，${able} 筆還能復原` : '最近的合併'));
+        const ul = el('ul');
+        list.forEach((m) => {
+            const li = el('li');
+            const when = m.at ? new Date(m.at) : null;
+            const time = when ? `${when.getMonth() + 1}/${when.getDate()} ${String(when.getHours()).padStart(2, '0')}:${String(when.getMinutes()).padStart(2, '0')}` : '';
+            li.appendChild(el('span', '', `${time}　「${m.fromName}」併進「${m.intoName}」`.trim()));
+            if (m.blocked) li.appendChild(el('span', 'hint', m.blocked));
+            else {
+                const button = smallButton('復原', 'btn-outline-secondary', () => undoMerge(m));
+                button.setAttribute('aria-label', `復原「${m.fromName}」併進「${m.intoName}」`);
+                li.appendChild(button);
+            }
+            ul.appendChild(li);
+        });
+        details.append(ul, el('p', 'hint', `${UNDO_LIMIT_TEXT}。`));
+        els.undo.replaceChildren(details);
+    }
+
+    // =====================================================
+    // 5-3. 底部操作列：存檔結果、勾選的角色
+    // =====================================================
+    // options.undo：剛做的合併，旁邊放「復原」；options.error：存檔失敗
+    function showMessage(text, options = {}) {
+        message = text ? { text, ...options } : null;
+        renderBar();
+    }
+    // 當成 errorBox 交給 saveRosterOp：失敗原因顯示在操作列
+    const messageBox = { set textContent(text) { showMessage(text, { error: true }); } };
+
+    // 名冊變動後，勾選的換成最新資料；已經不在的 (被合併、改了名稱) 取消勾選
+    function syncPicked(byKey) {
+        [...picked].forEach(([key, c]) => {
+            const row = byKey.get(key);
+            if (row) picked.set(key, row.character);
+            else if (!c.outside || Roster.findCharacter(roster.data, c.name)) picked.delete(key);
+        });
+        renderBar();
+    }
+
+    function renderBar() {
+        const list = [...picked.values()];
+        els.bar.hidden = !message && !list.length;
+        document.body.classList.toggle('has-roster-bar', !els.bar.hidden);
+        els.message.textContent = message ? message.text : '';
+        els.message.classList.toggle('is-error', !!(message && message.error));
+        els.messageActions.replaceChildren(...(!message ? [] : [
+            ...(message.undo ? [smallButton('復原', 'btn-outline-primary', () => undoMerge(message.undo))] : []),
+            smallButton('知道了', 'btn-outline-secondary', () => showMessage(''))
+        ]));
+        els.selection.hidden = !list.length;
+        if (!list.length) { els.selection.replaceChildren(); return; }
+
+        const names = el('div', 'roster-picked');
+        names.appendChild(el('span', 'roster-picked-count', `已勾 ${list.length} 隻`));
+        list.slice(0, 4).forEach((c) => {
+            const chip = smallButton(`✕ ${c.name}`, 'btn-outline-secondary roster-chip', () => unpick([c]));
+            chip.setAttribute('aria-label', `取消勾選「${c.name}」`);
+            names.appendChild(chip);
+        });
+        if (list.length > 4) names.appendChild(el('span', 'hint', `等 ${list.length} 隻`));
+
+        const actions = el('div', 'roster-bar-actions');
+        const fresh = list.filter((c) => c.new && c.id);
+        const mergeButton = smallButton('合併這兩隻', 'btn-accent', () => openMerge(list[0], list[1]));
+        mergeButton.disabled = list.length !== 2;
+        actions.appendChild(mergeButton);
+        if (fresh.length === list.length) {
+            actions.appendChild(smallButton(list.length > 1 ? '都是新角色' : '是新角色', 'btn-outline-primary', () => confirmNew(fresh)));
+        }
+        actions.appendChild(smallButton('全部取消', 'btn-outline-secondary', () => unpick(list)));
+        const hint = list.length === 1 ? '再勾一隻就能合併，可以換搜尋字或分頁再勾'
+            : list.length > 2 ? (fresh.length && fresh.length !== list.length
+                ? '合併一次兩隻；勾到的有些不是爬蟲新增，不能一起確認' : '合併一次兩隻') : '';
+        els.selection.replaceChildren(names, actions, ...(hint ? [el('span', 'hint', hint)] : []));
+    }
+
+    function unpick(list) {
+        list.forEach((c) => picked.delete(rowKey(c)));
+        els.list.querySelectorAll('.roster-pick').forEach((box) => { box.checked = picked.has(box.value); });
+        renderBar();
+    }
+
+    // 確認是新角色：一次交易全部存，不會只存一半。distinct：順便記成不同角色的 [[編號, 編號]]
+    async function confirmNew(list, distinct = []) {
+        if (confirming) return;
+        confirming = true;
+        showMessage('存檔中…');
+        const ok = await saveRosterOp({ type: 'confirm', ids: list.map((c) => c.id), distinct }, '', messageBox, roster.base);
+        confirming = false;
+        if (!ok) return;
+        unpick(list);
+        const names = list.slice(0, 3).map((c) => `「${c.name}」`).join('');
+        showMessage(`已確認${names}${list.length > 3 ? `等 ${list.length} 隻` : ''}是新角色。`);
+    }
+
+    // =====================================================
+    // 5-4. 展開的表單：常用的 (名稱、屬性、類別、形態) 先看到，少用的收起來
+    // =====================================================
     function labeled(text, control, hint) {
         const wrap = el('div');
         const label = el('label', '', text);
@@ -718,6 +1318,15 @@ document.addEventListener('DOMContentLoaded', () => {
         });
         select.value = value || '';
         return select;
+    }
+
+    // 收起來的一區：標題旁邊寫目前填了什麼，不用打開也看得到
+    function foldSection(title, now, ...content) {
+        const box = el('details', 'roster-fold');
+        const summary = el('summary');
+        summary.append(el('span', 'roster-fold-title', title), el('span', 'hint', now));
+        box.append(summary, ...content);
+        return box;
     }
 
     // 類別沒有指定時，由卡池判斷的結果 (名冊以外的角色一定要選類別)
@@ -740,65 +1349,104 @@ document.addEventListener('DOMContentLoaded', () => {
         const c = row.character;
         const openedBase = roster.base;
         const form = el('form', 'roster-form');
+        form.noValidate = true;   // 收起來的欄位填錯時，瀏覽器內建的檢查只會默默擋住存檔；改在 submit 自己檢查
         const error = el('div', 'roster-error');
         error.setAttribute('role', 'alert');
 
+        const issues = row.issues.filter((i) => i.type !== 'dupform');
+        if (issues.length) {
+            const ul = el('ul', 'roster-issues');
+            issues.forEach((i) => ul.appendChild(el('li', '', i.text)));
+            form.appendChild(ul);
+        }
+
+        // --- 常用：名稱、屬性、類別 ---
         const name = el('input', 'form-control form-control-sm');
         name.type = 'text';
         name.value = c.name;
-        const dex = el('input', 'form-control form-control-sm');
-        dex.type = 'number';
-        dex.min = '1';
-        dex.placeholder = '圖鑑編號';
-        dex.value = c.no || '';
         const element = selectOf([['', '（沒有）'], ...['火', '水', '木', '光', '闇'].map((e) => [e, e])], c.element);
         const kind = selectOf([['', autoKindText(c)], ...Object.entries(Roster.KINDS)], c.kind);
-        const debut = el('input', 'form-control form-control-sm');
-        debut.type = 'text';
-        debut.value = c.debut || '';
-        debut.placeholder = autoDebutText(c);
+        kind.title = '期間限定一律套用；限定、合作只在不屬於任何卡池時才用';
         const fields = el('div', 'roster-fields');
-        fields.append(labeled('名稱', name), labeled('圖鑑編號', dex, '轉蛋抽到的這個形態'), labeled('屬性', element), labeled('類別', kind, '期間限定一律套用；其他只在不屬於任何卡池時才用'));
-        fields.appendChild(labeled('第一次推出', debut));
+        fields.append(labeled('名稱', name), labeled('屬性', element), labeled('類別', kind));
         form.appendChild(fields);
 
-        const aliases = el('textarea', 'form-control form-control-sm');
-        aliases.rows = Math.max(2, (c.aliases || []).length);
-        aliases.value = (c.aliases || []).join('\n');
-        form.appendChild(labeled('別名', aliases, '同一隻角色的其他寫法，一行一個'));
-
-        // 形態：名稱、形態種類、圖鑑編號
-        const formsWrap = el('div');
+        // --- 形態：種類、名稱；圖鑑編號與譯名按了才顯示 ---
+        const formsWrap = el('div', 'roster-forms');
         const addFormRow = (f = {}) => {
             const r = el('div', 'roster-form-row');
             const fname = el('input', 'form-control form-control-sm');
             fname.setAttribute('aria-label', '形態名稱');
             fname.type = 'text';
-            fname.placeholder = '形態的名稱';
+            fname.placeholder = f.tr ? `還沒有官方名稱（譯名：${f.tr}）` : '形態的名稱';
             fname.value = f.name || '';
-            const ftype = selectOf([['', '（形態）'], ...Roster.FORMS.map((x) => [x, x]),
+            const ftype = selectOf([['', '（哪種形態）'], ...Roster.FORMS.map((x) => [x, x]),
                 ...(f.form && !Roster.FORMS.includes(f.form) ? [[f.form, f.form]] : [])], f.form);
             ftype.setAttribute('aria-label', '形態種類');
-            const no = el('input', 'form-control form-control-sm');
+            const no = el('input', 'form-control form-control-sm form-more');
             no.setAttribute('aria-label', '形態圖鑑編號');
             no.type = 'number';
             no.min = '1';
             no.placeholder = '圖鑑編號';
             no.value = f.no || '';
-            const ftr = el('input', 'form-control form-control-sm form-tr');
+            const ftr = el('input', 'form-control form-control-sm form-tr form-more');
             ftr.setAttribute('aria-label', '形態譯名');
             ftr.type = 'text';
             ftr.placeholder = '譯名（只顯示與搜尋）';
             ftr.value = f.tr || '';
             const remove = smallButton('移除', 'btn-outline-secondary', () => r.remove());
-            r.append(fname, ftype, no, remove, ftr);
+            remove.setAttribute('aria-label', `移除形態「${f.name || f.tr || f.form || '空白'}」`);
+            r.append(ftype, fname, remove, no, ftr);
             r.read = () => ({ name: fname.value, form: ftype.value, no: no.value, tr: ftr.value });
             formsWrap.appendChild(r);
         };
         (c.forms || []).forEach(addFormRow);
-        const formsBox = labeled('其他形態', formsWrap, '進化後的名稱和遊戲裡的圖鑑編號');
-        formsBox.appendChild(smallButton('＋ 加一個形態', 'btn-outline-secondary', () => addFormRow()));
+        const formsBox = el('div', 'roster-section');
+        formsBox.setAttribute('role', 'group');
+        formsBox.setAttribute('aria-label', '形態');
+        formsBox.appendChild(el('div', 'roster-section-title', '形態'));
+        Roster.duplicateForms(c).forEach((dup) => {
+            const alertBox = el('div', 'roster-dup');
+            alertBox.append(el('span', '', dupFormText(dup)), ...dupFormButtons(dup, async (no) => {
+                // 用表單現在的內容合，其他改到一半的欄位也一起存
+                const now = read();
+                const same = Roster.duplicateForms(now).find((d) => dupFormText(d) === dupFormText(dup));
+                if (!same) { error.textContent = '這兩筆已經改過了，直接按「儲存」就好'; return; }
+                if (await submit(Roster.collapseForms(now, same, no))) showMessage(`「${c.name}」重複的形態已經合成一筆。`);
+            }));
+            formsBox.appendChild(alertBox);
+        });
+        formsBox.appendChild(formsWrap);
+        const formTools = el('div', 'roster-form-tools');
+        const more = smallButton('顯示圖鑑編號與譯名', 'btn-link', () => {
+            const on = more.getAttribute('aria-pressed') !== 'true';
+            formsWrap.classList.toggle('show-more', on);
+            more.setAttribute('aria-pressed', String(on));
+            more.textContent = on ? '收起圖鑑編號與譯名' : '顯示圖鑑編號與譯名';
+        });
+        more.setAttribute('aria-pressed', 'false');
+        formTools.append(smallButton('＋ 加一個形態', 'btn-outline-secondary', () => addFormRow()), more);
+        formsBox.appendChild(formTools);
         form.appendChild(formsBox);
+
+        // --- 少用：別名、圖鑑編號、第一次推出 ---
+        const aliases = el('textarea', 'form-control form-control-sm');
+        aliases.rows = Math.max(2, (c.aliases || []).length);
+        aliases.value = (c.aliases || []).join('\n');
+        const dex = el('input', 'form-control form-control-sm');
+        dex.type = 'number';
+        dex.min = '1';
+        dex.placeholder = '圖鑑編號';
+        dex.value = c.no || '';
+        const debut = el('input', 'form-control form-control-sm');
+        debut.type = 'text';
+        debut.value = c.debut || '';
+        debut.placeholder = autoDebutText(c);
+        const moreFields = el('div', 'roster-more');
+        moreFields.append(labeled('別名', aliases, '同一隻角色的其他寫法，一行一個'), labeled('圖鑑編號', dex, '轉蛋抽到的這個形態'), labeled('第一次推出', debut));
+        const filled = [(c.aliases || []).length ? `別名 ${c.aliases.length} 個` : '', c.no ? `No.${c.no}` : '', c.debut ? `${c.debut} 推出` : ''].filter(Boolean);
+        const moreSection = foldSection('別名、圖鑑編號、第一次推出', filled.join('・') || '都沒填', moreFields);
+        form.appendChild(moreSection);
 
         const read = () => ({
             name: name.value, no: dex.value, element: element.value, kind: kind.value, debut: debut.value,
@@ -808,6 +1456,79 @@ document.addEventListener('DOMContentLoaded', () => {
         });
         // 記住實際顯示的欄位，交易重試或快取更新時仍以開表單時的內容判斷有沒有改動。
         const shown = read();
+        // 回傳有沒有存成功。collapsed：不用表單上的內容，改存這份 (合掉重複的形態)
+        const submit = async (collapsed) => {
+            error.textContent = '';
+            const invalid = [...form.querySelectorAll('input')].find((i) => i.type === 'number' && i.validity && !i.validity.valid);
+            if (invalid) {
+                if (invalid === dex) moreSection.open = true;
+                else formsWrap.classList.toggle('show-more', true);
+                error.textContent = '圖鑑編號要是正整數';
+                invalid.focus();
+                return false;
+            }
+            const character = collapsed || read();
+            if (c.outside && !character.kind) {
+                error.textContent = '請選類別（名冊只放限定、期間限定、合作）';
+                kind.focus();
+                return false;
+            }
+            const clash = Roster.nameClash(roster.data, c.id, character);
+            if (clash) {
+                error.replaceChildren(renderClash(c, clash));
+                name.focus();
+                return false;
+            }
+            const op = c.id ? { type: 'save', id: c.id, character, shown } : { type: 'add', character, original: c.name };
+            const renamed = c.id && poolKey(character.name) !== poolKey(c.name);
+            const ok = await saveRosterOp(op, character.name.trim(), error, openedBase);
+            if (!ok && /第一次推出/.test(error.textContent)) moreSection.open = true;
+            if (ok) {
+                showMessage(renamed
+                    ? `已存檔。舊名稱「${c.name}」自動留成別名，卡池和名冊還認得它。抽卡紀錄裡寫「${c.name}」的不會跟著改；要改的話，離開編輯模式，展開那隻角色用「管理員：名稱修正」。`
+                    : `「${character.name.trim()}」已存檔。`);
+            }
+            return ok;
+        };
+        form.addEventListener('submit', (e) => {
+            e.preventDefault();
+            submit();
+        });
+        // 加到卡池、從卡池拿掉會立刻存檔並重畫表單：其他欄位有改過就先一起存，不要被重畫洗掉
+        const savePoolOp = async (op) => {
+            const changed = JSON.stringify(read()) !== JSON.stringify(shown);
+            const label = read().name.trim();
+            if (changed && !(await submit())) return;
+            const ok = await saveRosterOp(op, changed ? label : c.name, changed ? messageBox : error);
+            if (ok) showMessage(op.type === 'pool' ? `已把「${label}」加到「${op.pool.trim()}」。` : `已把「${label}」從「${op.pool}」拿掉。`);
+        };
+        if (c.id) form.appendChild(renderPoolEditor(c, error, savePoolOp));
+
+        // --- 這隻其實是另一隻角色：打名稱找到對方，開啟合併 (和勾兩隻一樣) ---
+        const target = el('input', 'form-control form-control-sm');
+        target.setAttribute('aria-label', '合併目標角色');
+        target.type = 'text';
+        target.placeholder = '輸入那隻角色的名稱';
+        target.setAttribute('list', c.missing ? 'fix-names' : 'roster-names');
+        const findTarget = () => {
+            error.textContent = '';
+            const other = mergeTargetOf(c, target.value);
+            if (typeof other !== 'string') { openMerge(c, other); return; }
+            error.textContent = other;
+            target.focus();
+        };
+        target.addEventListener('keydown', (e) => {
+            if (e.key !== 'Enter') return;
+            e.preventDefault();   // 不要變成儲存整張表單
+            findTarget();
+        });
+        const mergeRow = el('div', 'roster-merge');
+        mergeRow.append(target, smallButton('合併過去', 'btn-outline-primary', findTarget));
+        const mergeSection = foldSection('這隻其實是另一隻角色', c.missing ? '合併，或改正打錯的名稱' : '合併成一隻，也可以在清單勾兩隻', mergeRow);
+        mergeSection.open = !!c.missing;
+        form.appendChild(mergeSection);
+
+        // --- 儲存 ---
         const actions = el('div', 'roster-actions');
         const saveText = c.missing ? '加進名冊' : row.issues.some((i) => i.type === 'new') ? '確認是新角色並儲存' : '儲存';
         const save = el('button', 'btn btn-sm btn-accent', saveText);
@@ -821,118 +1542,38 @@ document.addEventListener('DOMContentLoaded', () => {
             }));
         }
         // 名冊只放 ★6 的限定、期間限定，★5、★6 的合作：常駐、本家 ★5、★4、合作禮包等標成常駐，寫進屬性表，不再提示
-        if (c.missing && !c.outside) actions.appendChild(smallButton('是常駐等其他角色（不放名冊）', 'btn-outline-secondary',
-            () => saveRosterOp({ type: 'regular', name: c.name }, '', error)));
-        // 回傳有沒有存成功
-        const submit = async () => {
-            error.textContent = '';
-            const character = read();
-            if (c.outside && !character.kind) {
-                error.textContent = '請選類別（名冊只放限定、期間限定、合作）';
-                kind.focus();
-                return false;
-            }
-            const clash = Roster.nameClash(roster.data, c.id, character);
-            if (clash) {
-                error.replaceChildren(renderClash(c, clash, error, openedBase));
-                name.focus();
-                return false;
-            }
-            const op = c.id ? { type: 'save', id: c.id, character, shown } : { type: 'add', character, original: c.name };
-            const renamed = c.id && poolKey(character.name) !== poolKey(c.name);
-            const ok = await saveRosterOp(op, character.name.trim(), error, openedBase);
-            if (ok && renamed) alert(`已存檔。舊名稱「${c.name}」自動留成別名，卡池和名冊還認得它。
-
-抽卡紀錄裡寫「${c.name}」的不會跟著改；要改成新名稱，請到上方「管理員：名稱修正」加一筆。`);
-            return ok;
-        };
-        form.addEventListener('submit', (e) => {
-            e.preventDefault();
-            submit();
-        });
-        // 加到卡池、從卡池拿掉會立刻存檔並重畫表單：其他欄位有改過就先一起存，不要被重畫洗掉
-        const savePoolOp = async (op) => {
-            const changed = JSON.stringify(read()) !== JSON.stringify(shown);
-            const label = read().name.trim();
-            if (changed && !(await submit())) return;
-            await saveRosterOp(op, changed ? label : c.name, changed ? null : error);
-        };
-        // 只差一個字：確認是不同角色
+        if (c.missing && !c.outside) actions.appendChild(smallButton('是常駐等其他角色（不放名冊）', 'btn-outline-secondary', async () => {
+            if (await saveRosterOp({ type: 'regular', name: c.name }, '', error)) showMessage(`已記下「${c.name}」是常駐等其他角色，不放名冊。`);
+        }));
+        // 疑似重複：確認是不同角色
         row.issues.filter((i) => i.type === 'similar').forEach((i) => (i.others || []).forEach((otherId) => {
             const other = roster.data.characters.find((x) => x.id === otherId);
             if (!other || !c.id) return;
             actions.appendChild(smallButton(`和「${other.name}」是不同角色`, 'btn-outline-secondary',
                 () => saveRosterOp({ type: 'distinct', a: c.id, b: otherId }, c.name, error)));
         }));
-        form.appendChild(actions);
-        if (c.id) form.appendChild(renderPoolEditor(c, error, savePoolOp));
-
-        // 這隻其實是另一隻角色：併成對方的別名或形態，或修正抽卡紀錄的名稱。
-        const target = el('input', 'form-control form-control-sm');
-        target.setAttribute('aria-label', '合併目標角色');
-        target.type = 'text';
-        target.placeholder = '輸入那隻角色的名稱';
-        target.setAttribute('list', c.missing ? 'fix-names' : 'roster-names');
-        const choices = [['alias', '是它的別名（另一種寫法）'], ['form', '是它進化後的形態']];
-        if (c.missing) choices.push(['fix', '打錯或簡寫（抽卡紀錄改成正確名稱）']);
-        const as = selectOf(choices, 'alias');
-        as.setAttribute('aria-label', '合併方式');
-        const mergeRow = el('div', 'roster-merge');
-        const action = smallButton('合併過去', 'btn-outline-danger', () => {
-            error.textContent = '';
-            if (as.value === 'fix') {
-                // 瀏覽器還留著舊版 catalog.js 時 (剛更新的幾分鐘) 沒有這個函式
-                if (!findNameFixTarget) { error.textContent = '網頁剛更新，請重新整理（Ctrl+F5）再試一次'; return; }
-                const to = findNameFixTarget(target.value, roster.data, elementTable, Roster.readEdits(roster.edits).regulars);
-                const fromKey = poolKey(c.name);
-                if (poolKey(target.value) === fromKey || (to && poolKey(to) === fromKey)) {
-                    error.textContent = '和原本的名稱一樣';
-                    target.focus();
-                    return;
-                }
-                if (!to) { error.textContent = '名冊和屬性表都沒有這個名稱，請先確認寫法'; target.focus(); return; }
-                if (confirm(confirmRenameText(c.name, to))) saveNameFix({ type: 'rename', from: c.name, to }, to);
-                return;
-            }
-            const into = Roster.findCharacter(roster.data, target.value);
-            if (!into || !into.id) { error.textContent = '名冊裡找不到這個名稱（還沒編號的新角色不能當合併的對象）'; target.focus(); return; }
-            if (!confirm(`把「${c.name}」併成「${into.name}」的${as.value === 'form' ? '形態' : '別名'}？\n\n合併後「${c.name}」不再是獨立的角色，卡池裡用到它的地方都會換成「${into.name}」。合併不能直接復原。`)) return;
-            saveRosterOp({ type: 'merge', from: c.id || undefined, fromName: c.name, into: into.id, as: as.value }, into.name, error, openedBase);
-        });
-        mergeRow.append(target, as, action);
-        const mergeBox = labeled('這隻其實是另一隻角色', mergeRow, '合併後不能直接復原');
-        const hint = mergeBox.querySelector('.hint');
-        as.addEventListener('change', () => {
-            const fix = as.value === 'fix';
-            action.textContent = fix ? '改成正確名稱' : '合併過去';
-            hint.textContent = fix ? ' 所有人的紀錄會改，可取消修正但已改好的紀錄不會改回來' : ' 合併後不能直接復原';
-            error.textContent = '';
-        });
-        form.appendChild(mergeBox);
-        form.appendChild(error);
+        form.append(error, actions);
         return form;
     }
 
-    // 儲存時撞名：名稱已經是別隻角色的名稱 → 說是哪一隻，是同一隻的話直接在這裡合併
-    function renderClash(c, clash, error, openedBase) {
-        const other = clash.other;
-        const box = el('div', 'roster-clash');
-        const label = (x) => x.id ? `${x.id}「${x.name}」` : `「${x.name}」`;
-        box.appendChild(el('div', '', `存不了：「${clash.name}」已經是 ${label(other)}的名稱。`));
-        box.appendChild(el('div', 'roster-clash-hint', '是同一隻角色的話，在這裡直接合併（表單裡其他還沒儲存的修改不會存）；不是的話請換一個名稱。'));
-        const as = selectOf([['alias', '當別名（另一種寫法）'], ['form', '當形態（進化後）']], 'form');
-        as.setAttribute('aria-label', '合併方式');
-        const row = el('div', 'roster-clash-actions');
-        const merge = (from, into) => {
-            const what = as.value === 'form' ? '形態' : '別名';
-            if (!confirm(`把${label(from)}併成${label(into)}的${what}？
+    // 打的名稱 → 要合併的對方；找不到時回傳說明文字
+    function mergeTargetOf(c, text) {
+        const found = Roster.findCharacter(roster.data, text);
+        if (found && rowKey(found) !== rowKey(c)) return found;
+        if (found || sameName(text, c.name)) return '和原本的名稱一樣';
+        // 抽卡紀錄打錯的名稱：正確的那隻可以是名冊以外的常駐角色
+        const outside = c.missing && findNameFixTarget(text, roster.data, elementTable, Roster.readEdits(roster.edits).regulars);
+        if (outside) return { id: '', name: outside, missing: true, outside: true };
+        return c.missing ? '名冊和屬性表都沒有這個名稱，請先確認寫法' : '名冊裡找不到這個名稱';
+    }
 
-合併後${label(from)}不再是獨立的角色，卡池裡用到它的地方都會換成「${into.name}」。合併不能直接復原。`)) return;
-            saveRosterOp({ type: 'merge', from: from.id || undefined, fromName: from.name, into: into.id, as: as.value }, into.name, error, openedBase);
-        };
-        row.append(as, smallButton(`這隻併進 ${other.id}`, 'btn-outline-danger', () => merge(c, other)));
-        if (c.id) row.appendChild(smallButton(`${other.id} 併進這隻`, 'btn-outline-danger', () => merge(other, c)));
-        box.appendChild(row);
+    // 儲存時撞名：名稱已經是別隻角色的名稱 → 說是哪一隻，是同一隻的話直接在這裡合併
+    function renderClash(c, clash) {
+        const { other } = clash;
+        const box = el('div', 'roster-clash');
+        box.appendChild(el('div', '', `存不了：「${clash.name}」已經是 ${charLabel(other)}的名稱。`));
+        box.appendChild(el('div', 'roster-clash-hint', '是同一隻角色的話，在這裡直接合併（表單裡其他還沒儲存的修改不會存）；不是的話請換一個名稱。'));
+        box.appendChild(smallButton('比較並合併', 'btn-outline-primary', () => openMerge(c, other)));
         return box;
     }
 
@@ -1042,7 +1683,9 @@ document.addEventListener('DOMContentLoaded', () => {
         }));
         wrap.append(list, row);
         updateVersions();
-        return labeled('出自卡池', wrap, '按「加到卡池」就存，上面改過的欄位也一起存。同一個月已經有這個卡池時，會加進它的名單');
+        const names = [...new Set([...groups.values()].map((g) => g.pool))];
+        return foldSection('出自卡池', names.length ? `${names[0]}${names.length > 1 ? `等 ${names.length} 個` : ''}` : '還沒有卡池資料',
+            wrap, el('p', 'hint', '按「加到卡池」就存，上面改過的欄位也一起存。同一個月已經有這個卡池時，會加進它的名單。'));
     }
 
     function bindFilters() {
@@ -1059,6 +1702,7 @@ document.addEventListener('DOMContentLoaded', () => {
         $('catalog-filter-reset').addEventListener('click', resetFilters);
         els.editBtn.addEventListener('click', () => setEditMode(!editMode));
         els.issueFilter.addEventListener('change', render);
+        Object.entries(els.views).forEach(([view, button]) => button.addEventListener('click', () => setView(view)));
         let timer = null;
         els.search.addEventListener('input', () => {
             clearTimeout(timer);

@@ -297,6 +297,90 @@
         return result;
     }
 
+    // =====================================================
+    // 編輯模式「疑似重複」：名冊裡可能是同一隻、卻記成兩隻的角色
+    // =====================================================
+    const lastWord = (name) => poolKey(String(name).trim().split(/[\s：:]+/).pop());
+    // 節日、造型版在名冊裡是另一隻角色：稱號多出這些字的不算同一隻
+    const SPECIAL_VERSION_RE = /聖誕|聖夜|新年|元旦|年菜|萬聖|新娘|婚|情人|泳裝|海灘|海邊|夏|沁涼|學院|音樂|球場/;
+
+    // full 是不是 part 前面多了稱號：「魅惑聖夜的傾國聖誕姬 妲己」和「傾國聖誕姬 妲己」
+    //   part 只有最後的名字 (「妲己」) 不算：同一個名字常有一般版和限定版好幾隻
+    function isShorterTitle(part, full) {
+        const a = poolKey(part);
+        const b = poolKey(full);
+        if (a === b || [...a].length < 4 || a === lastWord(part) || !b.endsWith(a)) return false;
+        return !SPECIAL_VERSION_RE.test(b.slice(0, -a.length));
+    }
+    // 合作的組合角色順序不同：「高海千歌＆渡邊曜」和「渡邊曜＆高海千歌」
+    function sameMembers(a, b) {
+        const parts = (n) => String(n).split(/[＆&]/).map(poolKey).sort();
+        const x = parts(a);
+        return x.length > 1 && x.join('&') === parts(b).join('&');
+    }
+
+    // 名冊 (已套用修改檔) → [{ a, b: 角色, reason: 說明 }]。寧可少報：
+    //   全部角色：名稱只差一個中文字 (findSimilarNames)、名稱和對方的譯名相同、圖鑑編號相同
+    //   還沒確認的 (爬蟲新增、options.missing 抽卡紀錄裡名冊沒有的名稱) 再和其他角色的別名、形態、譯名比：
+    //     只差一個字、稱號比較短或比較長、組合的順序不同
+    //   名字相同而一隻是節日限定版 (妲己、聖誕妲己)、名稱多了 α 或 X 的是不同角色，不列
+    //   options.isDistinct(a, b)：管理員確認過是不同角色的不列
+    function findDuplicates(data, options = {}) {
+        const roster = ((data && data.characters) || []).filter((c) => c && c.name);
+        const missing = (options.missing || []).filter((c) => c && c.name);
+        const isDistinct = options.isDistinct || (() => false);
+        const forms = (c) => (Array.isArray(c.forms) ? c.forms : []).filter(Boolean);
+        const trOf = (c) => forms(c).map((f) => f.tr).filter(Boolean);
+        const found = [];
+        const seen = new Set();
+        const keyOf = (c) => c.id || `:${poolKey(c.name)}`;
+        const distinct = new Set(((data && data.distinct) || []).map((pair) => [...pair].sort().join('|')));
+        const add = (a, b, reason) => {
+            if (!a || !b || a === b) return;
+            const key = [keyOf(a), keyOf(b)].sort().join('|');
+            if (seen.has(key) || distinct.has(key) || isDistinct(a, b)) return;
+            seen.add(key);
+            found.push({ a, b, reason });
+        };
+
+        const byName = new Map();
+        roster.forEach((c) => Roster.namesOf(c).forEach((n) => { if (!byName.has(poolKey(n))) byName.set(poolKey(n), c); }));
+        const byNo = new Map();
+        const byTr = new Map();
+        roster.forEach((c) => {
+            [c.no, ...forms(c).map((f) => f.no)].filter(Boolean).forEach((no) => {
+                if (byNo.has(String(no))) add(byNo.get(String(no)), c, `圖鑑編號都是 No.${no}`);
+                else byNo.set(String(no), c);
+            });
+            trOf(c).forEach((tr) => {
+                const key = poolKey(tr);
+                if (!key) return;
+                add(byName.get(key), c, `形態的名稱都是「${tr}」`);
+                if (byTr.has(key)) add(byTr.get(key), c, `形態的名稱都是「${tr}」`);
+                else byTr.set(key, c);
+            });
+        });
+        (options.similarOf || findSimilarNames(roster.map((c) => c.name))).forEach((others, name) => others.forEach((other) => {
+            add(byName.get(poolKey(name)), byName.get(poolKey(other)), '名稱只差一個字');
+        }));
+
+        [...missing, ...roster.filter((c) => c.new)].forEach((c) => {
+            const n = c.name;
+            roster.forEach((other) => {
+                if (other === c) return;
+                [...Roster.namesOf(other), ...trOf(other)].some((m) => {
+                    const reason = poolKey(n) === poolKey(m) ? `「${m}」已經是對方的名稱`
+                        : differsByOneCjk(n, m) ? (poolKey(m) === poolKey(other.name) ? '名稱只差一個字' : `和「${m}」只差一個字`)
+                        : isShorterTitle(n, m) || isShorterTitle(m, n) ? `和「${m}」只差前面的稱號`
+                        : sameMembers(n, m) ? `和「${m}」是同一組人，只是順序不同` : '';
+                    if (reason) add(c, other, reason);
+                    return !!reason;
+                });
+            });
+        });
+        return found;
+    }
+
     // 卡池標記
     //   limitedOf：角色名稱 → 限定卡池 (pools.js 的 buildLimitedLookup)，沒有時不標限定
     //   { kind: 'limited', pools: ['激獸神祭'] }：官網名單上的限定角色
@@ -336,7 +420,7 @@
 
     const api = {
         SKIP_TAGS, stripTag, baseNameOf, parseGachaCharacters, normalizeName, buildAliasMap,
-        listAccounts, buildCatalog, sortCatalog, groupByPool, filterByQuery, differsByOneCjk, findSimilarNames,
+        listAccounts, buildCatalog, sortCatalog, groupByPool, filterByQuery, differsByOneCjk, findSimilarNames, findDuplicates,
         poolOf, charactersInNotes, findNameFixTarget
     };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;

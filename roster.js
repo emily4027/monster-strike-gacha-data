@@ -22,7 +22,8 @@
 //   { chars: { 編號: 整筆角色資料 (base 選填，記錄修改的底稿) }, merged: { 被合併的編號: 併進去的編號 },
 //     adds: [還沒有編號的新角色], distinct: ["編號|編號"],
 //     pools: [{ id, pool, month, source, variant, create }]：把角色加進那個月的限定卡池，
-//     unpools: [{ id, pool, month, variant }]：把角色從那個月的限定卡池拿掉 }
+//     unpools: [{ id, pool, month, variant }]：把角色從那個月的限定卡池拿掉,
+//     undos: [{ from, fromName, into, at, target, after, edit, source, adds, regular }] }：選填，復原合併用 (見 mergeRecord)
 //   variant 選填，空字串指一般版；create: true 表示明確要求新增一般版。
 //   網頁讀 characters.json 後套上修改檔 (applyEdits)，所以修改立刻生效；
 //   爬蟲每天把修改檔寫回 characters.json 和 pools.json (foldEdits)，寫回去的部分下次執行時從修改檔清掉 (pruneEdits)。
@@ -271,9 +272,15 @@
             distinct: Array.isArray(o.distinct) ? o.distinct.filter((k) => typeof k === 'string' && /^c\d{4,}\|c\d{4,}$/.test(k)) : [],
             pools: Array.isArray(o.pools) ? o.pools.filter(isPoolEdit).map((p) => readPoolEdit(p, true)) : [],
             unpools: Array.isArray(o.unpools) ? o.unpools.filter(isPoolEdit).map((p) => readPoolEdit(p)) : [],
-            regulars: Array.isArray(o.regulars) ? [...new Set(o.regulars.map(clean).filter(Boolean))] : []
+            regulars: Array.isArray(o.regulars) ? [...new Set(o.regulars.map(clean).filter(Boolean))] : [],
+            ...listField('undos', Array.isArray(o.undos) ? o.undos.filter((u) => isObj(u) && clean(u.key) && ID_RE.test(u.into || '')
+                && clean(u.fromName) && isObj(u.gave)) : []),
+            ...listField('dropped', Array.isArray(o.dropped) ? o.dropped.filter((k) => typeof k === 'string' && /^c\d{4,}:./.test(k)) : [])
         };
     }
+    // undos (復原紀錄)、dropped (合併的來源裡，管理員在合併前後自己拿掉的名稱、編號) 是選填欄位，沒有就不寫。
+    // 舊版網頁存檔時會丟掉它們：那幾筆合併不能復原、拿掉的名稱會再出現，不會少資料
+    const listField = (key, list) => (list.length ? { [key]: list } : {});
 
     // =====================================================
     // 管理員手動補的卡池 (修改檔的 pools / unpools)
@@ -434,8 +441,9 @@
     const formName = (f) => poolKey(f.name || '');
     const anonymousNo = (f) => !f.name && !f.form && f.no ? String(f.no) : '';
     const anonymousTranslation = (f) => !f.name && !f.form && !f.no ? f.tr : '';
+    const exactForm = (f) => JSON.stringify([f.form || '', formName(f), String(f.no || ''), f.tr || '']);
 
-    // 先對名稱，再對兩份清單都只有一筆的階段。同階段有分支時，靠名稱分辨。
+    // 先對內容完全相同的 (同名或同階段有兩筆時，刪掉其中一筆才認得出是哪一筆)，再對名稱，再對兩份清單都只有一筆的階段。同階段有分支時，靠名稱分辨。
     // 只有圖鑑編號的形態也能以相同編號對上。每組同一份清單最多一筆。
     function alignForms(...values) {
         const lists = values.map(formList);
@@ -444,11 +452,12 @@
             group[i] = { form, index };
             return group;
         }));
-        for (const keyOf of [formName, (f) => f.form, anonymousNo, anonymousTranslation]) {
+        for (const keyOf of [exactForm, formName, (f) => f.form, anonymousNo, anonymousTranslation]) {
             const keys = lists.map((list) => {
                 const map = new Map();
                 list.forEach((f, i) => {
-                    const key = keyOf(f);
+                    let key = keyOf(f);
+                    if (keyOf === exactForm) while (map.has(key)) key += '+';   // 完全相同的好幾筆，照順序對
                     if (key) map.set(key, map.has(key) ? -1 : i);
                 });
                 return map;
@@ -520,16 +529,280 @@
         }
         if (!forms) return forms;
         const seen = new Map();
+        // 名冊或修改裡本來就並存的同名形態 (圖鑑編號不同等)，兩筆都留，不然編號會不見
+        const twins = (key) => key && [wanted, current].some((list) => formList(list).filter((f) => formName(f) === key).length > 1);
         return forms.filter((f) => {
             const key = formName(f);
             const other = key ? seen.get(key) : [...seen.values()].find((v) => same(v, f));
             if (other) {
+                if (twins(key)) return true;
                 if (!same(other, f)) report(formField(f), other, f, '同名形態無法確定如何合併');
                 return false;
             }
             seen.set(key || f, f);
             return true;
         });
+    }
+
+    // =====================================================
+    // 同一隻角色裡記了兩次的形態
+    // =====================================================
+    // 比對用的文字：忽略引號 (官網同一個名稱有時用「」、有時用“”)。沒有官方名稱就用譯名
+    const formText = (f) => poolKey(clean(f.name) || clean(f.tr)).replace(/[「」『』“”"']/g, '');
+    const formNo = (f) => String(f.no || '');
+    const sameStage = (a, b) => clean(a.form) === clean(b.form);
+
+    // 確定是同一種形態：文字一樣 (階段相同或一邊沒填)，或同階段而且一邊只有階段、沒有名稱
+    function isSameForm(a, b) {
+        const x = formText(a);
+        const y = formText(b);
+        if (x && y) return x === y && (sameStage(a, b) || !clean(a.form) || !clean(b.form));
+        return sameStage(a, b) && !!clean(a.form);
+    }
+
+    // 譯名和官方名稱的稱號有七成以上的字相同 (「傾國的聖誕公主 妲己」和「傾國聖誕姬 妲己」)，而且最後的名字一樣。
+    //   名冊裡兩條進化分支的稱號最多六成相同 (「深淵的調音者」「深淵的先導者」)，所以不會誤報
+    const TITLE_OVERLAP = 0.7;
+    function isTranslationOf(a, b) {
+        if (!!clean(a.name) === !!clean(b.name) || !sameStage(a, b)) return false;
+        const split = (f) => {
+            const words = (clean(f.name) || clean(f.tr)).split(/\s+/);
+            return { last: poolKey(words.pop()), title: [...words.join('').replace(/[的之「」『』“”"'・]/g, '')] };
+        };
+        const x = split(a);
+        const y = split(b);
+        if (!x.last || x.last !== y.last || !x.title.length || !y.title.length) return false;
+        const rest = [...y.title];
+        const hits = x.title.filter((ch) => { const i = rest.indexOf(ch); if (i >= 0) rest.splice(i, 1); return i >= 0; }).length;
+        return hits / Math.min(x.title.length, y.title.length) >= TITLE_OVERLAP;
+    }
+
+    // 兩筆合成一筆：官方名稱、階段、圖鑑編號、譯名有填的都留；兩邊都有時用 a 的
+    function joinForms(a, b) {
+        const out = {};
+        FORM_FIELDS.forEach((k) => { const v = a[k] || b[k]; if (v) out[k] = v; });
+        return out;
+    }
+
+    // 一隻角色裡重複的形態 → [{ a, b: 位置, forms: [形態, 形態], result: 合成後的形態, numbers: 兩邊不同的圖鑑編號 }]
+    //   同階段、名稱不同的是兩條進化分支 (加百列、瑪娜)，不算重複
+    function duplicateForms(c) {
+        const forms = Array.isArray(c && c.forms) ? c.forms : [];
+        const found = [];
+        const used = new Set();
+        forms.forEach((x, a) => forms.forEach((y, b) => {
+            if (b <= a || !x || !y || used.has(a) || used.has(b)) return;
+            // 只有階段、沒有名稱的那筆：同階段剛好就這兩筆，才知道是和誰重複
+            const blank = !formText(x) || !formText(y);
+            if (blank && forms.filter((f) => f && sameStage(f, x)).length !== 2) return;
+            const sameNo = !!formNo(x) && formNo(x) === formNo(y) && sameStage(x, y);
+            const numbers = formNo(x) && formNo(y) && !sameNo ? [x.no, y.no] : [];
+            if (blank && numbers.length) return;
+            if (!sameNo && !isSameForm(x, y) && !isTranslationOf(x, y)) return;
+            used.add(a).add(b);
+            const [first, second] = clean(x.name) || !clean(y.name) ? [x, y] : [y, x];
+            found.push({ a, b, forms: [x, y], result: joinForms(first, second), ...(numbers.length ? { numbers } : {}) });
+        }));
+        return found;
+    }
+
+    // 新形態放在同階段或更前面階段的後面，原有的順序不動
+    function insertForm(forms, form) {
+        const rank = (f) => FORMS.includes(f.form) ? FORMS.indexOf(f.form) : FORMS.length;
+        const at = forms.findLastIndex((f) => rank(f) <= rank(form)) + 1;
+        return [...forms.slice(0, at), form, ...forms.slice(at)];
+    }
+
+    // 合併角色時的形態：對方有的形態補在同一筆，沒有的才加上去
+    const sameOrBlankNo = (a, b) => !formNo(a) || !formNo(b) || formNo(a) === formNo(b);
+    const matchForm = (forms, f) => forms.findIndex((x) => formText(x) && isSameForm(x, f) && sameOrBlankNo(x, f));
+    function combineForms(own, added) {
+        return formList(added).reduce((forms, f) => {
+            // 只有階段、沒有其他資料的，已經有同階段的形態就不用再加
+            if (!formText(f) && !f.no && forms.some((x) => sameStage(x, f))) return forms;
+            const at = matchForm(forms, f);
+            return at < 0 ? insertForm(forms, f) : forms.map((x, i) => (i === at ? joinForms(x, f) : x));
+        }, formList(own));
+    }
+
+    // =====================================================
+    // 合併、合成、寫回、復原共用的規則：原本查得到的名稱、圖鑑編號、譯名不能無聲消失。
+    // 只補管理員沒看到就會不見的 (爬蟲或別台在這之間加的)；他自己刪掉、改掉、移到別隻的，一律照他的決定
+    // =====================================================
+    const noKey = (no) => `#${no}`;
+    const trKey = (tr) => `~${poolKey(tr)}`;
+    // 這隻角色查得到的東西 (比對用)。譯名已經是名稱或別名時，用名稱就查得到
+    function knownOf(c) {
+        const keys = new Set(namesOf(c).map(poolKey));
+        [c, ...formList(c.forms)].forEach((x) => {
+            if (x.no) keys.add(noKey(x.no));
+            if (clean(x.tr)) keys.add(trKey(x.tr));
+        });
+        return keys;
+    }
+    const knows = (known, key) => known.has(key) || (key[0] === '~' && known.has(key.slice(1)));
+    // before 查得到、after 查不到的
+    const goneFrom = (before, after) => { const known = knownOf(after); return [...knownOf(before)].filter((key) => !knows(known, key)); };
+
+    // 從 c 拿掉 keys 這些別名、形態名稱、譯名、圖鑑編號 (角色名稱一定留著)
+    function withoutKeys(c, keys) {
+        const strip = (x) => Object.fromEntries(Object.entries(x).filter(([k, v]) => !(k === 'no' && keys.has(noKey(v))) && !(k === 'tr' && keys.has(trKey(v)))));
+        const forms = formList(c.forms).map((f) => {
+            const { name, ...rest } = strip(f);
+            const left = name && !keys.has(poolKey(name)) ? { ...rest, name } : rest;
+            return same(left, f) ? f : left;
+        }).filter((f, i) => f === formList(c.forms)[i] || f.name || f.no || f.tr);
+        const aliases = (c.aliases || []).filter((n) => !keys.has(poolKey(n)));
+        const { forms: oldForms, aliases: oldAliases, ...out } = strip(c);
+        return { ...out, ...(aliases.length ? { aliases } : {}), ...(forms.length ? { forms } : {}) };
+    }
+
+    // 把 before 查得到、after 查不到的補進 after：形態補成形態，其他名稱補成別名，圖鑑編號補在同名的形態或角色本身。
+    //   allow(key)：這一項要不要補 (不給就全部補)
+    //   named：圖鑑編號一律連名稱記成形態 (套用合併時用，復原才分得出是誰的)
+    function keepKnown(after, before, allow = () => true, named = false) {
+        const start = knownOf(after);
+        if (![...knownOf(before)].some((key) => !knows(start, key) && allow(key))) return after;
+        const out = { ...after };
+        const lacks = (key) => allow(key) && !knows(knownOf(out), key);
+        const addAlias = (name, key) => { if (clean(name) && lacks(key)) out.aliases = [...(out.aliases || []), clean(name)]; };
+        const keysOf = (f) => ({ name: formName(f), no: f.no && noKey(f.no), tr: clean(f.tr) && trKey(f.tr) });
+        formList(before.forms).forEach((f) => {
+            const keys = keysOf(f);
+            if (!Object.values(keys).some((k) => k && lacks(k))) return;
+            const form = Object.fromEntries(Object.entries(f).filter(([k]) => !keys[k] || allow(keys[k]) || knows(knownOf(out), keys[k])));
+            const forms = formList(out.forms);
+            const at = matchForm(forms, form);
+            // 同一個名稱不記兩筆形態 (下次合併會分不出是哪一筆)，編號不同時另外記一筆只有編號的
+            const twin = at < 0 && formName(form) && forms.some((x) => formName(x) === formName(form));
+            out.forms = at < 0 ? insertForm(forms, twin ? { no: form.no } : form) : forms.map((x, i) => (i === at ? joinForms(x, form) : x));
+            addAlias(f.name, keys.name);
+            addAlias(f.tr, keys.tr);
+        });
+        namesOf({ ...before, forms: [] }).forEach((n) => addAlias(n, poolKey(n)));
+        if (before.no && lacks(noKey(before.no))) {
+            const forms = formList(out.forms);
+            const at = forms.findIndex((f) => formName(f) === poolKey(before.name));
+            if (at >= 0 && !forms[at].no) out.forms = forms.map((f, i) => (i === at ? joinForms({ no: before.no }, f) : f));
+            else if (at < 0 && !out.no && !named) out.no = before.no;
+            else out.forms = insertForm(forms, { no: before.no, ...(at < 0 && allow(poolKey(before.name)) ? { name: before.name } : {}) });
+        }
+        return out;
+    }
+
+    // 合掉一組重複的形態 → 新的角色資料。被拿掉的名稱、譯名留成別名。no：兩邊圖鑑編號不同時，管理員選要留的編號
+    function collapseForms(c, dup, no) {
+        const forms = c.forms.map((f, i) => (i === dup.a ? { ...dup.result, ...(no ? { no } : {}) } : f)).filter((_, i) => i !== dup.b);
+        const names = dup.forms.flatMap((f) => [f.name, f.tr].map(clean).filter(Boolean));
+        const known = knownOf({ ...c, forms });
+        const lost = names.filter((n) => !known.has(poolKey(n)) && !known.has(trKey(n)));
+        return { ...c, forms, ...(lost.length ? { aliases: [...(c.aliases || []), ...new Set(lost)] } : {}) };
+    }
+
+    // =====================================================
+    // 復原合併
+    // =====================================================
+    // 合併時順便在修改檔記一筆，只記這次合併帶進來的東西，不記整隻角色 (不然併越多隻，每筆越大)：
+    //   { key: 這次合併的識別碼, from (沒有編號的角色沒有), fromName, into, at: 時間, gave: 帶進來的內容 (giftOf),
+    //     edited: 合併前對方在修改檔有沒有修改, source: 合併前這隻在修改檔的那筆, dropped: 合併前記在這隻底下的 dropped,
+    //     adds: 合併前這隻待新增的資料, regular: 合併前這個名稱標成常駐 }
+    // 爬蟲寫回 characters.json 之後，被合併的編號已經從名冊和卡池換掉，不能再復原，這筆由 pruneEdits 清掉。
+    const SCALARS = ['no', 'element', 'kind', 'debut'];
+    const UNDO_BYTES = 200 * 1024;   // 復原紀錄最多佔這麼多
+    const DOC_BYTES = 900 * 1024;    // 整份修改檔 (Firestore 一份文件上限 1 MiB)
+    const bytesOf = (value) => new TextEncoder().encode(JSON.stringify(value)).length;
+    const newKey = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
+
+    // before 變成 after 多了什麼 → { fields: { 欄位: 值 }, aliases, poolAliases, forms: 新的形態, filled: 補了欄位的形態 [{ was, now }] }
+    function giftOf(before, after) {
+        const own = formList(before.forms);
+        const take = (test) => { const i = own.findIndex(test); return i < 0 ? null : own.splice(i, 1)[0]; };
+        const added = formList(after.forms).filter((f) => !take((x) => same(x, f)));   // 先扣掉完全沒變的
+        const forms = [];
+        const filled = [];
+        added.forEach((f) => {
+            const was = take((x) => FORM_FIELDS.every((k) => !x[k] || same(x[k], f[k])));
+            if (was) filled.push({ was, now: f });
+            else forms.push(f);
+        });
+        const poolAliases = Object.fromEntries(Object.entries(after.poolAliases || {})
+            .map(([pool, list]) => [pool, list.filter((n) => !(before.poolAliases?.[pool] || []).includes(n))]).filter(([, list]) => list.length));
+        return { fields: Object.fromEntries(SCALARS.filter((k) => !before[k] && after[k]).map((k) => [k, after[k]])),
+            aliases: (after.aliases || []).filter((n) => !(before.aliases || []).includes(n)), poolAliases, forms, filled };
+    }
+    // 同一次合併先後帶進來的併成一份。b 補的是 a 帶進來的形態時，直接算成 a 帶進來的樣子
+    function joinGifts(a, b) {
+        const fillOf = (f) => b.filled.find(({ was }) => same(was, f));
+        const old = a.filled || [];
+        const filled = b.filled.filter(({ was }) => ![...(a.forms || []), ...old.map((x) => x.now)].some((f) => same(f, was)));
+        return { fields: { ...a.fields, ...b.fields }, aliases: [...(a.aliases || []), ...b.aliases],
+            poolAliases: { ...a.poolAliases, ...b.poolAliases },
+            forms: [...(a.forms || []).map((f) => fillOf(f)?.now || f), ...b.forms],
+            filled: [...old.map((x) => ({ ...x, now: fillOf(x.now)?.now || x.now })), ...filled] };
+    }
+
+    // 從 c 拿掉合併帶進來的 gave，以及來源 source 現在的名稱 (爬蟲在合併後才補給來源的)。合併後另外改過的內容照留
+    function withoutGift(c, gave, source) {
+        const out = { ...c };
+        Object.entries(gave.fields || {}).forEach(([k, v]) => { if (same(out[k], v)) delete out[k]; });
+        const filled = gave.filled || [];
+        const brought = [...(gave.forms || []), ...formList(source.forms).filter((f) => formName(f)),
+            ...namesOf(source).map((name) => ({ name, no: source.no })), ...(source.no ? [{ no: source.no }] : [])];
+        const names = new Set([...(gave.aliases || []), ...namesOf(source), ...brought.map((f) => f.name || ''),
+            ...filled.filter(({ was }) => !was.name).map(({ now }) => now.name || '')].map(poolKey).filter(Boolean));
+        const strip = (f, extra, keep = {}) => Object.fromEntries(Object.entries(f).filter(([k, v]) => k in keep || !same(v, extra[k])));
+        const forms = formList(c.forms).flatMap((f) => {
+            const fill = filled.find(({ now }) => same(now, f)) || filled.find(({ now }) => formName(now) && formName(now) === formName(f));
+            if (fill) return [same(fill.now, f) ? fill.was : strip(f, fill.now, fill.was)];
+            if (brought.some((x) => same(x, f))) return [];
+            const mine = brought.filter((x) => formName(x) && formName(x) === formName(f));
+            if (!mine.length) return [f];
+            // 合成一筆時補進來的、原本就屬於 c 的編號或譯名要留下
+            const { form, name, ...left } = mine.reduce((rest, x) => strip(rest, x), f);
+            return Object.keys(left).length ? [{ ...left, ...(f.form ? { form: f.form } : {}) }] : [];
+        });
+        const aliases = (c.aliases || []).filter((n) => !names.has(poolKey(n)));
+        const poolAliases = Object.fromEntries(Object.entries(c.poolAliases || {})
+            .map(([pool, list]) => [pool, list.filter((n) => !(gave.poolAliases?.[pool] || []).includes(n))]).filter(([, list]) => list.length));
+        Object.entries({ forms, aliases, poolAliases }).forEach(([k, v]) => { if (Object.keys(v).length) out[k] = v; else delete out[k]; });
+        return out;
+    }
+
+    // 復原紀錄太大時丟最舊的，不擋合併
+    function trimUndos(edits) {
+        const { undos, ...rest } = edits;
+        if (!undos) return edits;
+        let room = Math.min(UNDO_BYTES, DOC_BYTES - bytesOf(rest)) - 2;
+        const at = undos.findLastIndex((u) => { room -= bytesOf(u) + 1; return room < 0; });
+        return { ...rest, ...listField('undos', undos.slice(at + 1)) };
+    }
+
+    const isMergeRecord = (from, fromName, into) => (u) => u.into === into
+        && (from ? u.from === from : !u.from && poolKey(u.fromName) === poolKey(fromName));
+
+    // 這次合併已經寫回 characters.json 了嗎
+    function mergeLanded(data, record) {
+        const into = listOf(data).find((c) => c.id === record.into);
+        if (!into) return true;
+        if (record.from) return !listOf(data).some((c) => c.id === record.from);
+        return namesOf(into).some((n) => poolKey(n) === poolKey(record.fromName));
+    }
+
+    // 還能復原嗎。data：characters.json。回傳不能復原的原因，可以復原是空字串
+    function undoBlocked(data, edits, record) {
+        const nameOf = (id) => listOf(data).find((c) => c.id === id)?.name || id;
+        if (mergeLanded(data, record)) return '爬蟲已經把這次合併寫回名冊，不能復原了';
+        if (record.from && edits.merged[record.from] !== record.into) return '這次合併已經不在了';
+        if (edits.merged[record.into]) return `「${nameOf(record.into)}」之後又併到「${nameOf(edits.merged[record.into])}」，請先復原那一次`;
+        return '';
+    }
+
+    // 最近的合併，新的在前 → [{ key, from, fromName, into, intoName, at, blocked }]
+    function recentMerges(data, rawEdits) {
+        const edits = readEdits(rawEdits);
+        const { names } = applyEdits(data, rawEdits);
+        return (edits.undos || []).map((u) => ({ key: u.key, from: u.from || '', fromName: u.fromName, into: u.into,
+            intoName: names[u.into] || u.into, at: u.at || 0, blocked: undoBlocked(data, edits, u) })).reverse();
     }
 
     const ADD_FIELDS = ['element', 'kind', 'no', 'debut', 'aliases', 'poolAliases', 'forms'];
@@ -543,7 +816,18 @@
         return false;
     }
 
-    function mergeCharacter(edit, current, addition = false) {
+    // 合併已經寫回：要加的別名都在、要刪的都不在，多出來的是寫回時從來源補的，這項修改已經完成，不是衝突
+    function aliasesDone(base, wanted, current) {
+        const keys = (list) => new Set((list || []).map(poolKey));
+        const now = keys(current);
+        const want = keys(wanted);
+        return [...want].every((k) => now.has(k)) && [...keys(base)].every((k) => want.has(k) || !now.has(k));
+    }
+
+    const mergedInto = (byId, edits, id) => Object.keys(edits.merged).some((from) => !byId.has(from) && mergeTarget(edits.merged, from) === id);
+
+    // landed：有角色併進這隻、已經寫回 (mergedInto)
+    function mergeCharacter(edit, current, addition = false, landed = false) {
         const { base: ancestor, ...wanted } = edit;
         const base = addition ? undefined : ancestor;
         const legacy = addition || !base || typeof base !== 'object' || Array.isArray(base);
@@ -564,7 +848,8 @@
                 } else result = { value: forms };
             } else {
                 // 舊修改沒有屬性時，保留爬蟲從屬性表帶進名冊的值，其他欄位一樣就能清掉。
-                result = addition && sameAddValue(key, wanted[key], current[key]) ? { value: current[key] }
+                result = (addition && sameAddValue(key, wanted[key], current[key]))
+                    || (landed && !legacy && key === 'aliases' && aliasesDone(base.aliases, wanted.aliases, current.aliases)) ? { value: current[key] }
                     : mergeValue(base?.[key], wanted[key], current[key], legacy, key === 'element');
             }
             if (result.reason) report(key, current[key], wanted[key], result.reason);
@@ -603,7 +888,7 @@
         const conflicts = [];
         for (const [id, edit] of Object.entries(edits.chars)) {
             if (!byId.has(id)) continue;
-            const result = mergeCharacter(edit, byId.get(id));
+            const result = mergeCharacter(edit, byId.get(id), false, mergedInto(byId, edits, id));
             candidates.set(id, result.character);
             conflicts.push(...result.conflicts);
         }
@@ -614,10 +899,18 @@
             return seen.size;
         };
         const order = Object.keys(edits.merged).sort((a, b) => depth(a) - depth(b) || a.localeCompare(b));
+        const dropped = new Set(edits.dropped);
+        // 合併還沒生效時來源會照名冊顯示：管理員已經拿掉 (可能移到別隻了) 的不要跟著回來
+        Object.keys(edits.merged).filter((id) => byId.has(id) && !edits.chars[id]).forEach((id) => {
+            const keys = new Set([...knownOf(byId.get(id))].filter((key) => dropped.has(`${id}:${key}`)));
+            if (keys.size) candidates.set(id, withoutKeys(byId.get(id), keys));
+        });
+        const refused = new Map();
         // 先檢查合併鏈的下游。退回角色之後，從原始合併紀錄重新判斷。
         const evaluate = () => {
             const merged = { ...edits.merged };
             const blocked = [];
+            const filled = new Map();   // 目標 + 來源現在查得到的 (合併後爬蟲才補給來源的、被舊表單洗掉的)
             for (const from of order) {
                 if (!merged[from]) continue;
                 const to = mergeTarget(merged, from);
@@ -628,12 +921,15 @@
                 const actual = new Set(target ? namesOf(target).map(poolKey) : []);
                 const sourceNames = source ? [...namesOf(source), ...namesOf(edits.chars[from] || {})] : [];
                 const missing = sourceNames.filter((n) => expected.has(poolKey(n)) && !actual.has(poolKey(n)));
-                if (target && !merged[to] && !missing.length) continue;
+                if (target && !merged[to] && !missing.length && !refused.has(from)) {
+                    if (source) filled.set(to, keepKnown(filled.get(to) || target, source, (key) => !dropped.has(`${from}:${key}`), true));
+                    continue;
+                }
                 blocked.push({ id: from, name: source?.name || '', field: 'merged', current: source?.name,
-                    wanted: { into: to, names: missing }, reason: '目標角色沒有套用合併所需的名稱，暫時保留原角色' });
+                    wanted: { into: to, names: missing }, reason: refused.get(from) || '目標角色沒有套用合併所需的名稱，暫時保留原角色' });
                 delete merged[from];
             }
-            const characters = originals.filter((c) => !merged[c.id]).map((c) => candidates.get(c.id));
+            const characters = originals.filter((c) => !merged[c.id]).map((c) => filled.get(c.id) || candidates.get(c.id));
             const issues = [];
             indexRoster({ characters }, (message, key, owners) => {
                 const changed = owners.filter((c) => !same(c, byId.get(c.id)) && (!key || byKey.get(key)?.id !== c.id));
@@ -647,10 +943,15 @@
             // 優先保留原名冊的名稱；兩筆修改同時搶新名稱時，讓編號較小者優先。
             result.issues.sort((a, b) => a.changed.length - b.changed.length || a.message.localeCompare(b.message));
             const { message, changed } = result.issues[0];
-            const wanted = [...changed].sort((a, b) => b.id.localeCompare(a.id))[0];
-            const current = byId.get(wanted.id);
-            candidates.set(wanted.id, current);
-            rejected.set(wanted.id, { wanted, message });
+            const { id } = [...changed].sort((a, b) => b.id.localeCompare(a.id)).find((c) => edits.chars[c.id] && !rejected.has(c.id)) || {};
+            if (id) {
+                rejected.set(id, { wanted: candidates.get(id), message });
+                candidates.set(id, byId.get(id));
+            } else {
+                // 沒有修改可以退回：是來源帶過來的名稱撞名，這次先不合併
+                const targets = changed.map((c) => c.id);
+                order.filter((from) => targets.includes(mergeTarget(edits.merged, from))).forEach((from) => refused.set(from, message));
+            }
             result = evaluate();
         }
         // 有些撞名只存在於兩筆修改都套用時。重新試套，留下已不會撞名的修改。
@@ -879,25 +1180,49 @@
     //   { type: 'save', id, character }：存這隻角色 (同時當成確認過，拿掉 new)；改了名稱時舊名稱自動加進別名
     //   { type: 'add', character, original }：加一隻還沒有編號的新角色 (original：要取代的那筆還沒編號的角色名稱)
     //   { type: 'cancelAdd', name }：取消以這個名稱儲存的待新增資料
-    //   { type: 'merge', from, fromName, into, as }：from (編號；還沒編號的角色給 fromName) 其實是 into 這隻，
-    //        名稱併成 into 的別名 (as: 'alias') 或形態 (as: 'form')
+    //   { type: 'merge', from, fromName, into, as, form, at }：from (編號；還沒編號的角色給 fromName) 其實是 into 這隻，
+    //        名稱併成 into 的別名 (as: 'alias') 或形態 (as: 'form'，form 是哪一種形態，選填)。at：時間，顯示用
+    //   { type: 'unmerge', key }：復原那一次合併 (key 見 recentMerges；爬蟲寫回之前才行)
+    //   { type: 'confirm', ids, distinct }：這幾隻都是新角色 (拿掉 new)；一次全部存，有一隻不行就全部不存。
+    //        distinct：順便確認是不同角色的 [[編號, 編號]]
     //   { type: 'distinct', a, b }：確認是不同角色 (不再提示)
     //   { type: 'regular', name }：名冊沒有的名稱是常駐角色，寫進屬性表 (elements.json)
     // 不合理的修改會丟出錯誤，訊息可以直接顯示給使用者
     function applyOp(data, rawEdits, op, poolsData) {
         const edits = readEdits(rawEdits);
         const next = { chars: { ...edits.chars }, merged: { ...edits.merged }, adds: [...edits.adds], distinct: [...edits.distinct],
-            pools: [...edits.pools], unpools: [...edits.unpools], regulars: [...edits.regulars] };
+            pools: [...edits.pools], unpools: [...edits.unpools], regulars: [...edits.regulars],
+            ...listField('undos', edits.undos || []), ...listField('dropped', edits.dropped || []) };
         const resolved = resolveEdits(data, edits);
         const current = applyResolved(data, edits, resolved).data;
         const rawById = new Map(listOf(data).map((c) => [c.id, withoutBase(c)]));
         const checkProblems = (problems) => {
             if (problems.length) throw new Error(problems[0] + (/同時是/.test(problems[0]) ? '。如果是同一隻角色，請用「這隻其實是另一隻角色」合併過去' : ''));
         };
-        const check = (candidate) => {
-            const problems = indexRoster(applyEdits(data, candidate).data).problems;
-            checkProblems(problems);
+        // 管理員自己拿掉的名稱、編號：這次的，加上之前存過、可能因為衝突還沒套用的
+        const explicit = new Set((edits.dropped || []).map((k) => k.slice(k.indexOf(':') + 1)));
+        Object.entries(edits.chars).forEach(([id, c]) => [c.base, rawById.get(id)].filter((x) => clean(x?.name))
+            .forEach((x) => goneFrom(x, c).forEach((key) => explicit.add(key))));
+        // 等寫回的角色 (名冊裡還有) 被拿掉的要記下來，不然寫回時會再從名冊補回去
+        const drop = (id, keys) => {
+            const all = [...new Set([...(next.dropped || []), ...keys.map((key) => `${id}:${key}`)])];
+            Object.assign(next, listField('dropped', all));
         };
+        const droppedUnder = (id, merged) => (edits.dropped || []).filter((k) => mergeTarget(merged, k.split(':')[0]) === id);
+        const knownIn = (characters) => new Set(characters.flatMap((c) => [...knownOf(c)]));
+        // 存檔前最後一關：原本查得到的，除了自己拿掉的都還要在；做不到就不存
+        const check = (candidate) => {
+            const after = applyEdits(data, candidate).data;
+            checkProblems(indexRoster(after).problems);
+            const known = knownIn(listOf(after));
+            const lost = [...knownIn(listOf(current))].find((key) => key[0] !== '~' && !knows(known, key) && !explicit.has(key));
+            if (!lost) return;
+            const name = lost[0] === '#' ? `圖鑑編號 No.${lost.slice(1)}` : `「${listOf(current).flatMap(namesOf).find((n) => poolKey(n) === lost)}」`;
+            throw new Error(`這樣存${name}會查不到，所以沒有存。請重新整理頁面，看過最新的資料再試一次`);
+        };
+        // 正在等寫回、併到 id 的角色 (名冊裡的樣子)
+        const sourcesOf = (id) => Object.keys(edits.merged).filter((from) => mergeTarget(edits.merged, from) === id && rawById.has(from))
+            .map((from) => rawById.get(from));
         const save = (old, shown, character, from) => {
             const preview = withoutBase(rebaseCharacter(old, null, old, shown, character));
             // 等著併到這隻、還沒生效的角色，名稱本來就要給這隻，不算撞名
@@ -929,7 +1254,14 @@
             if (poolKey(shown.name) !== poolKey(character.name) && !namesOf(character).some((n) => poolKey(n) === poolKey(shown.name))) {
                 character.aliases = [...(character.aliases || []), shown.name];
             }
+            const removed = goneFrom(shown, character);
+            removed.forEach((key) => explicit.add(key));
+            sourcesOf(op.id).forEach((c) => drop(c.id, removed.filter((key) => knownOf(c).has(key))));
             save(old, shown, character);
+            // 開著表單時別台改過 (合併、改名)：表單上沒看到的名稱、編號補回來，不被舊表單洗掉
+            const have = new Set([listOf(applyEdits(data, next).data).find((c) => c.id === op.id) || {}, next.chars[op.id]].flatMap((c) => [...knownOf(c)]));
+            const lost = new Set([...knownOf(old)].filter((key) => !knows(have, key) && !removed.includes(key)));
+            if (lost.size) save(old, shown, cleanCharacter(keepKnown(character, old, (key) => lost.has(key)), false));
             next.adds = next.adds.map((add) => {
                 const owners = addOwners(listOf(current).filter((c) => c.id), add.name, data, resolved.merged);
                 if (owners.length !== 1 || owners[0].id !== op.id) return add;
@@ -944,6 +1276,9 @@
             if (next.adds.filter((c) => poolKey(c.name) === poolKey(op.original || character.name)).length > 1) {
                 throw new Error('有多筆同名的待新增資料，請先取消再新增');
             }
+            // 改還沒編號的那筆：原本填的由管理員自己換掉
+            listOf(current).filter((c) => c.pending && poolKey(c.name) === poolKey(op.original || character.name))
+                .forEach((c) => knownOf(c).forEach((key) => explicit.add(key)));
             const others = indexRoster({ characters: listOf(current).filter((c) => !(c.pending && poolKey(c.name) === poolKey(op.original || character.name))) }).byKey;
             const taken = namesOf(character).find((n) => others.has(poolKey(n)));
             if (taken) {
@@ -962,28 +1297,136 @@
                 : (listOf(current).find((c) => c.pending && poolKey(c.name) === poolKey(op.fromName)) || { name: clean(op.fromName) });
             if (!target) throw new Error('找不到要併進去的角色');
             if (!source || !clean(source.name)) throw new Error('找不到要合併的角色');
+            // 別台已經合併過 (或名稱本來就是它的)：再做一次會蓋掉第一次的復原紀錄
+            if (!source.id && namesOf(target).some((n) => poolKey(n) === poolKey(source.name))) {
+                throw new Error(`「${source.name}」已經是「${target.name}」的名稱，不用再合併。請重新整理頁面看最新的資料`);
+            }
+            // 還沒套用的修改只存在修改檔裡，合併會把它拿掉
+            if (source.id && edits.chars[source.id] && resolved.conflicts.some((c) => c.id === source.id && c.field !== 'merged')) {
+                throw new Error(`「${source.name}」有和名冊衝突、還沒套用的修改，合併會讓那些修改不見。請先打開「${source.name}」把衝突處理好再合併`);
+            }
+            const unsettled = goneFrom(edits.chars[target.id] || {}, target);   // 對方還沒套用的，合併不能把它洗掉
+            const waiting = source.pending ? edits.adds.filter((c) => poolKey(c.name) === poolKey(source.name)) : [];
             if (source === target) throw new Error('不能和自己合併');
             checkWaiting(target);
             if (source.id && mergeTarget(edits.merged, source.id) !== target.id) checkWaiting(source);   // 再併到同一隻可以，等於重新確認
-            const merged = { ...target };
+            if (op.form && !FORMS.includes(op.form)) throw new Error('形態種類不正確');
+            let merged = { ...target };
+            const isForm = (f) => f && poolKey(f.name) === poolKey(source.name);
             if (op.as === 'form') {
-                merged.forms = [...(target.forms || []), { name: source.name }, ...(source.forms || [])];
-                merged.aliases = [...(target.aliases || []), ...(source.aliases || [])];
+                // 名稱已經是其中一個形態時不用再加一筆
+                const known = [...formList(target.forms), ...formList(source.forms)].some(isForm);
+                const own = { name: source.name, ...(op.form ? { form: op.form } : {}), ...(source.no ? { no: source.no } : {}) };
+                merged.forms = combineForms(target.forms, [...(known ? [] : [own]), ...formList(source.forms)]);
             } else {
-                merged.aliases = [...(target.aliases || []), source.name, ...(source.aliases || [])];
-                merged.forms = [...(target.forms || []), ...(source.forms || [])];
+                merged.aliases = [...(target.aliases || []), source.name];
+                merged.forms = combineForms(target.forms, source.forms);
             }
-            if (!merged.element && source.element) merged.element = source.element;
-            if (!merged.debut && source.debut) merged.debut = source.debut;
-            if (source.poolAliases) merged.poolAliases = { ...source.poolAliases, ...(target.poolAliases || {}) };
+            // 上面沒帶到的名稱、圖鑑編號、譯名都補上 (引號不同的寫法、兩隻各有編號…)
+            merged = [source, ...waiting].reduce((c, from) => keepKnown(c, from), merged);
+            // 留下的這隻沒填的欄位用對方的
+            ['element', 'kind', 'debut'].forEach((k) => { if (!merged[k] && source[k]) merged[k] = source[k]; });
+            if (source.poolAliases) {
+                merged.poolAliases = { ...(target.poolAliases || {}) };
+                Object.entries(source.poolAliases).forEach(([pool, list]) => {
+                    merged.poolAliases[pool] = [...new Set([...(merged.poolAliases[pool] || []), ...list])];
+                });
+            }
+            merged = cleanCharacter({ ...merged, id: op.into }, false);
+            // 復原要用的紀錄。再併到同一隻 (重新確認) 時，連第一次帶進來的一起記；第一次沒有紀錄就不記
+            const again = !!(source.id && edits.merged[source.id]);
+            const isSame = isMergeRecord(source.id, source.name, target.id);
+            const first = again ? (edits.undos || []).find(isSame) : null;
+            const gave = giftOf(cleanCharacter(target, false), merged);
+            const record = again && !first ? null : {
+                key: newKey(), ...(source.id ? { from: source.id } : {}), fromName: source.name, into: target.id, at: Number(op.at) || 0,
+                gave: first ? joinGifts(first.gave, gave) : gave,
+                edited: first ? first.edited : !!edits.chars[target.id],
+                source: first ? first.source : edits.chars[source.id],
+                ...listField('dropped', first ? first.dropped || [] : droppedUnder(source.id, edits.merged)),
+                ...(waiting.length ? { adds: waiting } : {}),
+                ...(edits.regulars.some((n) => poolKey(n) === poolKey(op.fromName)) ? { regular: clean(op.fromName) } : {})
+            };
             if (op.from) {
                 delete next.chars[op.from];
                 next.merged[op.from] = op.into;
+                drop(op.from, goneFrom(rawById.get(op.from), source));
             } else if (source.pending) {
                 next.adds = next.adds.filter((c) => poolKey(c.name) !== poolKey(source.name));
             }
-            save(target, target, cleanCharacter({ ...merged, id: op.into }, false), source);
+            save(target, target, merged, source);
+            if (unsettled.some((key) => !knows(knownOf(next.chars[target.id]), key))) {
+                throw new Error(`「${target.name}」有和名冊衝突、還沒套用的修改，合併會讓那些修改不見。請先打開「${target.name}」把衝突處理好再合併`);
+            }
             if (op.fromName) next.regulars = next.regulars.filter((n) => poolKey(n) !== poolKey(op.fromName));
+            if (op.from && listOf(applyEdits(data, next).data).some((c) => c.id === op.from)) {
+                throw new Error(`「${source.name}」和「${target.name}」的資料有衝突，合併不會生效，所以沒有存。請先處理「${target.name}」的衝突再合併`);
+            }
+            if (record) next.undos = [...(next.undos || []).filter((u) => !isSame(u)), record];
+        } else if (type === 'unmerge') {
+            const undos = edits.undos || [];
+            const record = undos.find((u) => u.key === op.key);
+            if (!record) throw new Error('找不到這次合併的紀錄（可能已經復原、又重新合併過，或爬蟲已經寫回名冊）');
+            const blocked = undoBlocked(data, edits, record);
+            if (blocked) throw new Error(blocked);
+            const raw = rawById.get(record.into);
+            // 合併時這隻的樣子 (名稱用名冊最新的)
+            const sourceOf = (u) => {
+                if (!u.from) return u.adds?.[0] || { name: u.fromName };
+                const c = rawById.get(u.from);
+                return u.source ? mergeCharacter(u.source, c).character : c;
+            };
+            const source = sourceOf(record);
+            const { base, ...before } = edits.chars[record.into] || raw;
+            let restored = withoutGift(before, record.gave, source);
+            let left = undos.filter((u) => u !== record);
+            // 拿掉的屬性、編號，之後併進同一隻的也有的話要留著：改由那一次帶進來
+            const lost = new Set([...knownOf(before)].filter((key) => !knows(knownOf(restored), key)));
+            const cleared = SCALARS.filter((k) => k !== 'no' && before[k] && !restored[k]);
+            left = left.map((u) => {
+                if (u.into !== record.into || undoBlocked(data, edits, u)) return u;
+                const other = sourceOf(u);
+                const filled = { ...keepKnown(restored, other, (key) => lost.has(key)) };
+                cleared.forEach((k) => { if (!filled[k] && other[k]) filled[k] = other[k]; });
+                const gave = joinGifts(u.gave, giftOf(restored, filled));
+                restored = filled;
+                return { ...u, gave };
+            });
+            // 合併前沒有修改過的，換下一次合併記著；都復原後和名冊 (或當時的底稿) 一樣，就不用留一筆
+            if (!record.edited) {
+                const i = left.findIndex((u) => u.into === record.into);
+                if (i >= 0) left[i] = { ...left[i], edited: false };
+                // 存檔時會整理資料 (拿掉重複的別名)，所以用整理過的比
+                if ([raw, base].some((c) => clean(c?.name) && same(restored, cleanCharacter(c, false)))) restored = null;
+            }
+            if (restored) next.chars[record.into] = { ...restored, ...(base !== undefined ? { base } : {}) };
+            else delete next.chars[record.into];
+            if (record.from) {
+                delete next.merged[record.from];
+                if (record.source) next.chars[record.from] = record.source;
+                const under = droppedUnder(record.from, next.merged);
+                const drops = [...(edits.dropped || []).filter((k) => !under.includes(k)), ...(record.dropped || [])];
+                delete next.dropped;
+                Object.assign(next, listField('dropped', drops));
+            } else knownOf(source).forEach((key) => explicit.add(key));   // 只在抽卡紀錄出現的名稱，回到還沒有人用
+            if (record.adds) next.adds.push(...record.adds);
+            if (record.regular && !next.regulars.includes(record.regular)) next.regulars.push(record.regular);
+            if (left.length) next.undos = left;
+            else delete next.undos;
+            const known = applyEdits(data, edits).conflicts;
+            const clash = applyEdits(data, next).conflicts.find((c) => c.field === 'character'
+                && !known.some((x) => x.id === c.id && x.field === c.field && x.addName === c.addName));
+            if (clash) throw new Error(`合併後名稱又改過，沒辦法自動復原：${clash.reason}`);
+        } else if (type === 'confirm') {
+            const ids = [...new Set(Array.isArray(op.ids) ? op.ids : [])];
+            if (!ids.length) throw new Error('沒有勾選角色');
+            const rows = ids.map((id) => listOf(current).find((c) => c.id === id && !c.pending && !edits.merged[id]));
+            const gone = ids.filter((_, i) => !rows[i]).map((id) => `「${rawById.get(id)?.name || id}」`);
+            if (gone.length) throw new Error(`${gone.join('')}已經被合併或找不到，所以這次 ${ids.length} 隻都沒有存。請取消勾選後再試一次`);
+            rows.filter((c) => c.new).forEach((c) => save(c, c, cleanCharacter(c, false)));
+            (Array.isArray(op.distinct) ? op.distinct : []).forEach(([a, b]) => {
+                if (ID_RE.test(a || '') && ID_RE.test(b || '') && a !== b && !next.distinct.includes(pairKey(a, b))) next.distinct.push(pairKey(a, b));
+            });
         } else if (type === 'regular') {
             // 抽卡紀錄裡、名冊沒有的名稱是常駐 (或 ★5 等) 角色：不放名冊，寫進屬性表 (elements.json)，不再提示
             const name = clean(op.name);
@@ -1031,7 +1474,7 @@
             throw new Error('不認得的修改');
         }
         check(next);
-        return writableEdits(next);
+        return writableEdits(trimUndos(next));
     }
 
     // 爬蟲：把修改檔寫回 characters.json 和 pools.json (chars 是編號)
@@ -1123,16 +1566,20 @@
             return other || !addLanded(add, owner, edits);
         }).map((add) => poolKey(add.name)));
         // 角色已經被合併掉 (名冊沒有這個編號) 的也清掉：寫回時已經換成併進去的那隻
+        const chars = Object.fromEntries(Object.entries(edits.chars).filter(([id, c]) => byId.has(id)
+            && (conflicted.has(id) || !same(mergeCharacter(c, byId.get(id), false, mergedInto(byId, edits, id)).character, byId.get(id))))
+            .map(([id, c]) => [id, settleBase(c, byId.get(id))]));
         return writableEdits({
-            chars: Object.fromEntries(Object.entries(edits.chars).filter(([id, c]) => byId.has(id)
-                && (conflicted.has(id) || !same(mergeCharacter(c, byId.get(id)).character, byId.get(id))))
-                .map(([id, c]) => [id, settleBase(c, byId.get(id))])),
+            chars,
             merged: Object.fromEntries(Object.entries(edits.merged).filter(([from]) => byId.has(from))),
             adds: edits.adds.filter((add) => unsettledAdds.has(poolKey(add.name))),
             distinct: edits.distinct.filter((k) => !have.has(k)),
             pools: poolsData ? poolRows.filter((r) => r.adding).map((r) => r.edit) : edits.pools,
             unpools: poolsData ? poolRows.filter((r) => !r.adding).map((r) => r.edit) : edits.unpools,
-            regulars: edits.regulars.filter((n) => !byKey.has(poolKey(n)) && !tableKeys.has(poolKey(n)))
+            regulars: edits.regulars.filter((n) => !byKey.has(poolKey(n)) && !tableKeys.has(poolKey(n))),
+            // 合併已經寫回就不能復原，紀錄一起清掉
+            ...listField('undos', (edits.undos || []).filter((u) => !mergeLanded(data, u) && (!u.from || edits.merged[u.from]))),
+            ...listField('dropped', (edits.dropped || []).filter((k) => byId.has(k.split(':')[0]) && edits.merged[k.split(':')[0]]))
         });
     }
 
@@ -1226,6 +1673,7 @@
         ID_RE, KINDS, FORMS, NOTE, namesOf, displayForms, displayName, indexRoster, findCharacter, nextId, addCharacter,
         poolsToNames, poolsToIds, rosterOverrides, rosterElements, applyElements, moveRosterElements, formatRoster,
         readEdits, mergeTarget, cleanCharacter, applyEdits, applyOp, foldEdits, pruneEdits, rosterIssues, hasDexNumbers,
+        duplicateForms, collapseForms, recentMerges,
         applyPoolEdits, poolEditConflicts, poolVersions, poolVariant, nameClash, outsideRows, conflictText
     };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;

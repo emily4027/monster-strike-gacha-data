@@ -182,7 +182,6 @@ body.edit-mode .filter-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); 
     .catalog-detail { padding: 8px 0; }
     .event-date { flex-basis: 100%; }
     .event-row { min-height: var(--ms-control-h); }
-    .roster-form-row > input:first-child { grid-column: 1 / -1; }
     .catalog-meta { flex-direction: column; align-items: flex-end; gap: 0; }
 }
 
@@ -284,9 +283,212 @@ a.event-name:hover { color: var(--accent-dark); text-decoration-color: currentCo
     font-size: var(--ms-fs-sm);
 }
 .form-name { overflow-wrap: anywhere; }
-/* 編輯模式的形態列：譯名輸入框獨佔一行 */
-.roster-form-row .form-tr { grid-column: 1 / -1; }
 
 .empty-message :is(a, button) { color: var(--accent-dark); display: inline-flex; min-height: var(--ms-control-h); align-items: center; }
 .account-head, .roster-form, .event-rawname, .admin-panel { overflow-wrap: anywhere; }
 .roster-fields > *, .roster-form > *, .roster-form-row > * { min-width: 0; }
+
+/* =====================================================
+   編輯模式 (管理員)：分頁、勾選、疑似重複、合併視窗、表單
+   ===================================================== */
+body.edit-mode .roster-tabs { display: flex; gap: 4px; margin-bottom: 16px; border-bottom: 1px solid var(--ms-border); }
+.roster-tab {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 44px;
+    padding: 0 16px;
+    margin-bottom: -1px;
+    border: 0;
+    border-bottom: 3px solid transparent;
+    border-radius: 8px 8px 0 0;
+    background: transparent;
+    color: var(--ms-text-muted);
+    font-size: var(--ms-fs-h3);
+    font-weight: 600;
+}
+.roster-tab:hover { background: var(--ms-surface-2); color: var(--ms-text); }
+.roster-tab.active { color: var(--accent-dark); border-bottom-color: var(--accent); }
+.roster-tab-count {
+    min-width: 26px;
+    padding: 0 8px;
+    border-radius: 11px;
+    background: var(--ms-surface-2);
+    color: var(--ms-text-muted);
+    font-size: var(--ms-fs-sm);
+    line-height: 22px;
+    font-variant-numeric: tabular-nums;
+}
+.roster-tab.active .roster-tab-count { background: var(--accent-light); color: var(--accent-dark); }
+.edit-mode :is(.roster-tab, .roster-pick, .roster-fold > summary, .roster-undo summary, .merge-dialog input):focus-visible,
+.edit-mode .catalog-summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+body.edit-mode .filter-grid { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
+.edit-mode .hint { font-size: var(--ms-fs-sm); color: var(--ms-text-muted); font-weight: 400; }
+.edit-mode .btn-link { color: var(--accent-dark); }
+
+/* 最近的合併、一次勾選 */
+.roster-undo { margin: 0 0 10px; font-size: var(--ms-fs-base); }
+.roster-undo details { border: 1px solid var(--ms-border); border-radius: 10px; background: var(--ms-surface-2); }
+.roster-undo summary { display: flex; align-items: center; min-height: var(--ms-control-h); padding: 0 12px; cursor: pointer; font-weight: 600; }
+.roster-undo ul { list-style: none; margin: 0; padding: 0 12px; }
+.roster-undo li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; padding: 6px 0; border-top: 1px solid var(--ms-border); overflow-wrap: anywhere; }
+.roster-undo li > span:first-child { flex: 1 1 200px; min-width: 0; }
+.roster-undo p { margin: 0; padding: 6px 12px 10px; }
+body.edit-mode .roster-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-bottom: 10px; }
+.roster-fold > summary::before, .roster-undo summary::before { content: "▸"; color: var(--accent); margin-right: 8px; transition: transform 0.2s; }
+.roster-fold[open] > summary::before, .roster-undo details[open] summary::before { transform: rotate(90deg); }
+
+/* 角色列：勾選框 | 可展開的角色 | 是新角色 */
+.roster-row { position: relative; display: grid; grid-template-columns: 44px minmax(0, 1fr); border-top: 1px solid var(--ms-border); }
+.roster-row > .catalog-item { border-top: 0; }
+.roster-check { display: grid; place-items: center; height: 52px; cursor: pointer; }
+.roster-pick.form-check-input { width: 22px; height: 22px; margin: 0; cursor: pointer; background-color: var(--ms-surface); }
+.edit-mode .form-check-input:checked { background-color: var(--accent); border-color: var(--accent); }
+.roster-row:has(> .roster-check .roster-pick:checked):not(:has(> .catalog-item[open])),
+.roster-row:has(> .roster-check .roster-pick:checked) .catalog-summary { background: var(--accent-light); }
+.roster-row.has-quick .catalog-summary { padding-right: 112px; }
+.gacha-data .roster-quick { position: absolute; top: 6px; right: 8px; min-width: 92px; }
+
+/* 疑似重複：一組一框 */
+.dupe-group { margin-bottom: 14px; border: 1px solid var(--ms-border-strong); border-radius: 12px; overflow: clip; }
+.dupe-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 10px 12px; background: var(--ms-surface-2); }
+.dupe-reason { flex: 1 1 260px; margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+.dupe-actions, .roster-bar-actions, .merge-actions, .roster-form-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.dupe-group > .roster-error:not(:empty) { padding: 0 12px 10px; background: var(--ms-surface-2); }
+
+/* 底部操作列：黏在畫面底部，清單捲到底時排在清單後面，不會蓋住最後幾隻 */
+.roster-bar {
+    position: sticky;
+    bottom: 0;
+    z-index: 5;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 8px 16px;
+    margin: 12px -24px -24px;
+    padding: 12px 24px calc(12px + env(safe-area-inset-bottom));
+    border-top: 1px solid var(--ms-border-strong);
+    border-radius: 0 0 15px 15px;
+    background: var(--ms-surface);
+    box-shadow: 0 -8px 20px rgb(0 0 0 / .18);
+}
+html:has(body.has-roster-bar) { scroll-padding-bottom: 180px; }
+.roster-message { font-weight: 600; overflow-wrap: anywhere; }
+.roster-message.is-error { color: var(--ms-danger-text); }
+.roster-message:empty, .roster-message:empty + .roster-bar-actions { display: none; }
+.roster-selection { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px 16px; }
+.roster-message:not(:empty) ~ .roster-selection { padding-top: 10px; border-top: 1px solid var(--ms-border); }
+.roster-selection > .hint { grid-column: 1 / -1; }
+.roster-picked { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.roster-picked-count { font-weight: 700; color: var(--accent-dark); white-space: nowrap; }
+.gacha-data .roster-chip { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--ms-fs-sm); }
+
+/* 展開的表單 */
+.roster-row .roster-form { margin: 0 0 12px; gap: 12px; }
+.roster-issues { margin: 0; padding: 8px 12px 8px 28px; border-radius: 8px; background: var(--tag-orb-bg); color: var(--tag-orb-text); font-size: var(--ms-fs-base); }
+.roster-row .roster-fields { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr); }
+.roster-section-title { margin-bottom: 4px; font-size: var(--ms-fs-base); font-weight: 600; color: var(--ms-text-muted); }
+.roster-row .roster-form-row { grid-template-columns: 150px minmax(0, 1fr) auto; }
+.roster-form-row .form-more { display: none; }
+.roster-forms.show-more .form-more { display: block; }
+.roster-forms.show-more .roster-form-row { padding-bottom: 8px; border-bottom: 1px solid var(--ms-border); }
+.roster-forms.show-more .form-tr { grid-column: 2 / -1; }
+.roster-dup { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; padding: 8px 12px; border-radius: 8px; background: var(--tag-orb-bg); color: var(--tag-orb-text); font-size: var(--ms-fs-base); }
+.roster-dup > span { flex: 1 1 220px; min-width: 0; }
+.roster-fold { border: 1px solid var(--ms-border); border-radius: 8px; background: var(--ms-surface); }
+.roster-fold > summary { display: flex; flex-wrap: wrap; align-items: center; gap: 0 4px; min-height: 44px; padding: 6px 12px; cursor: pointer; list-style: none; }
+.roster-fold > summary::-webkit-details-marker, .roster-undo summary::-webkit-details-marker { display: none; }
+.roster-fold-title { font-size: var(--ms-fs-base); font-weight: 600; margin-right: 8px; }
+.roster-fold > :not(summary) { margin: 0; padding: 4px 12px 12px; }
+.roster-more { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.roster-more > :first-child { grid-column: 1 / -1; }
+.roster-row .roster-merge { grid-template-columns: minmax(0, 1fr) auto; }
+.roster-error:empty { display: none; }
+
+/* 合併視窗 */
+.merge-dialog {
+    width: min(760px, calc(100% - 24px));
+    max-height: calc(100dvh - 24px);
+    margin: auto;
+    padding: 0;
+    border: 1px solid var(--ms-border-strong);
+    border-radius: 16px;
+    background: var(--ms-surface);
+    color: var(--ms-text);
+}
+.merge-dialog::backdrop { background: rgb(0 0 0 / .62); }
+.merge-box { display: flex; flex-direction: column; max-height: calc(100dvh - 26px); }
+.merge-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 20px; border-bottom: 1px solid var(--ms-border); }
+.merge-head h3 { margin: 0; }
+.merge-body { display: grid; gap: 16px; padding: 16px 20px; overflow-y: auto; min-height: 0; }
+.merge-foot { display: grid; gap: 8px; padding: 12px 20px calc(12px + env(safe-area-inset-bottom)); border-top: 1px solid var(--ms-border); }
+.merge-warning { padding: 10px 14px; border: 1px solid var(--ms-danger); border-radius: 10px; background: var(--ms-danger-soft); color: var(--ms-danger-text); }
+.merge-warning ul { margin: 4px 0 0; padding-left: 20px; }
+.merge-compare { display: grid; grid-template-columns: 84px repeat(2, minmax(0, 1fr)); gap: 0 10px; font-size: var(--ms-fs-base); }
+.merge-compare > * { padding: 8px 0; border-top: 1px solid var(--ms-border); overflow-wrap: anywhere; }
+.merge-label { color: var(--ms-text-muted); font-weight: 600; }
+.merge-compare > .merge-label:first-child, .merge-compare > .merge-radio { border-top: 0; }
+.merge-radio { display: flex; align-items: flex-start; gap: 10px; min-height: 44px; margin: 0; cursor: pointer; }
+.merge-radio .form-check-input { flex: 0 0 auto; width: 20px; height: 20px; margin: 2px 0 0; }
+.merge-radio:has(input:disabled) { cursor: default; }
+.merge-radio-text { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-width: 0; }
+.merge-compare > .merge-radio { padding: 10px 12px; margin-bottom: 8px; border: 2px solid var(--ms-border); border-radius: 10px; }
+.merge-compare > .merge-radio.is-kept { border-color: var(--accent); background: var(--accent-light); }
+.merge-cell { padding-inline: 4px; }
+.merge-cell.is-diff { color: var(--ms-danger-text); font-weight: 700; }
+.merge-forms { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.merge-forms li { display: grid; gap: 0; }
+.merge-forms .form-stage { min-width: 0; }
+.merge-as { display: grid; gap: 4px; margin: 0; }
+.merge-as legend { margin: 0 0 4px; font-size: var(--ms-fs-md); font-weight: 700; overflow-wrap: anywhere; }
+.merge-as .merge-radio { align-items: center; }
+.merge-as-title { font-weight: 600; }
+.merge-as > select { width: auto; margin-left: 30px; }
+.merge-note { margin: 0; color: var(--ms-text-muted); font-size: var(--ms-fs-base); }
+.merge-note:empty { display: none; }
+.merge-result { display: grid; gap: 8px; padding: 12px 14px; border: 1px solid var(--ms-border); border-left: 4px solid var(--accent); border-radius: 10px; background: var(--ms-surface-2); font-size: var(--ms-fs-base); overflow-wrap: anywhere; }
+.merge-result h4 { margin: 0; font-size: var(--ms-fs-base); font-weight: 600; color: var(--ms-text-muted); }
+.merge-result p { margin: 0; }
+.merge-result-name { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; }
+.merge-result .merge-forms li { grid-template-columns: 7em minmax(0, 1fr); }
+.merge-result .is-new .form-name::after { content: "新加入"; margin-left: 8px; padding: 1px 6px; border-radius: 6px; background: var(--accent-light); color: var(--accent-dark); font-size: var(--ms-fs-xs); }
+.merge-tip { color: var(--tag-orb-text); }
+.merge-actions { justify-content: flex-end; }
+.merge-actions .btn { min-width: 96px; }
+
+@media (max-width: 767.98px) {
+    .roster-tab { flex: 1 1 auto; padding: 0 6px; gap: 6px; font-size: var(--ms-fs-md); }
+    body.edit-mode .filter-grid { grid-template-columns: minmax(0, 1fr); }
+    .roster-row { grid-template-columns: 40px minmax(0, 1fr); }
+    .roster-check { height: 68px; place-items: center start; padding-left: 4px; }
+    .roster-row .catalog-summary { padding-left: 0; }
+    .roster-row.has-quick .catalog-summary { padding-right: 100px; }
+    .gacha-data .roster-quick { top: 14px; right: 0; min-width: 88px; }
+    /* 表單用滿整個寬度，不要縮在勾選框右邊 */
+    .roster-row .roster-form { margin-left: -40px; }
+    .roster-row .roster-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .roster-row .roster-fields > :first-child { grid-column: 1 / -1; }
+    .roster-row .roster-form-row { grid-template-columns: minmax(0, 1fr) auto; padding-bottom: 8px; border-bottom: 1px solid var(--ms-border); }
+    .roster-row .roster-form-row > input:not(.form-more) { grid-row: 2; grid-column: 1 / -1; }
+    .roster-forms.show-more .form-more { grid-column: 1 / -1; }
+    .dupe-head { padding: 10px; }
+    .dupe-group .roster-row { padding-inline: 8px; }
+    .dupe-group .roster-quick { right: 8px; }
+    .roster-bar { margin: 12px -14px -14px; padding-inline: 14px; grid-template-columns: minmax(0, 1fr); }
+    .roster-selection { grid-template-columns: minmax(0, 1fr); }
+    .roster-selection .roster-bar-actions .btn { flex: 1 1 auto; }
+    .roster-picked-count { flex-basis: 100%; }
+    .gacha-data .roster-chip { max-width: calc(50% - 3px); }
+    .merge-dialog { width: 100%; max-width: 100%; max-height: 100dvh; height: 100dvh; margin: 0; border: 0; border-radius: 0; }
+    .merge-box { height: 100dvh; max-height: 100dvh; }
+    .merge-head, .merge-body, .merge-foot { padding-inline: 14px; }
+    .merge-body { flex: 1; align-content: start; }
+    .merge-compare { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .merge-compare > .merge-label { grid-column: 1 / -1; padding-bottom: 0; }
+    .merge-compare > .merge-cell { padding-top: 2px; border-top: 0; }
+    .merge-compare > .merge-radio { padding: 10px 8px; gap: 8px; margin-top: 6px; }
+    .merge-result .merge-forms li { grid-template-columns: minmax(0, 1fr); }
+    .merge-as > select { margin-left: 0; width: 100%; }
+    .merge-actions .btn { flex: 1; min-height: 44px; }
+}
