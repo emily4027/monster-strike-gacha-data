@@ -223,7 +223,7 @@ const rosterData = () => ({ accounts: [], units: {} });
 
 async function openPage({
     read = rosterData, save, update, importLocal = rosterData, hasImported = () => false,
-    loadRoster = async () => ({ data: roster }), notes, localStorage = drawStorage({}), mutations, draws = () => []
+    loadRoster = async () => ({ data: roster }), notes, localStorage = drawStorage({}), mutations, draws = () => [], shared = {}, cloud = {}
 } = {}) {
     const downloads = [];
     const events = [];
@@ -267,12 +267,12 @@ async function openPage({
     for (const [, id, attributes] of pageHtml.matchAll(/ id="([^"]+)"([^>]*)>/g)) {
         nodes.set(id, new Element(/\bhidden\b/.test(attributes)));
     }
-    let onAuth;
+    let onAuth, beforeSignOut;
     const auth = { currentUser: null };
     const raw = '{ 損毀的原字串';
     let stored = raw;
     const context = {
-        MSShared: {},
+        MSShared: shared,
         MSOwned: {
             ...ownedApi,
             LOCAL_KEY: 'owned',
@@ -294,7 +294,7 @@ async function openPage({
                 hasImported
             }),
             firestoreTransact: () => () => {},
-            createCloudStore: (options) => ({ importLocal: () => importLocal(options) })
+            createCloudStore: (options) => ({ importLocal: () => importLocal(options), ...cloud })
         },
         CharacterPools: P,
         GachaNotes: notes,
@@ -302,12 +302,13 @@ async function openPage({
             el(tag, className, text) {
                 return Object.assign(new Element(), { tag, className, textContent: text });
             },
-            initAuth(callback) { onAuth = callback; return Promise.resolve(true); },
+            initAuth(callback, before) { onAuth = callback; beforeSignOut = before; return Promise.resolve(true); },
             loadToolboxMenu() {},
             setStatus(status, label) { events.push(label); },
             loadRoster,
             loadNameFixes: async () => null,
-            readSignedOutRecords: () => draws()
+            readSignedOutRecords: () => draws(),
+            readCloudRecords: async () => draws()
         },
         navigator: {},
         firebaseFns: {},
@@ -344,6 +345,7 @@ async function openPage({
     return {
         downloads, events, nodes, raw, timers,
         focus: () => windowEvents.dispatch('focus'),
+        beforeSignOut: () => beforeSignOut(),
         auth(user) {
             auth.currentUser = user;
             return onAuth(user);
@@ -378,7 +380,7 @@ test('登入等正在進行的本機儲存完成後才匯入', async () => {
     page.nodes.get('account-add').dispatch('submit');
     const signIn = page.auth({ uid: 'first' });
     await flush();
-    assert.equal(page.events.includes('正在讀取雲端角色資料…'), false);
+    assert.equal(page.events.includes('正在讀取雲端…'), false);
     finishSave();
     await signIn;
     assert.equal(page.events.at(-1), '已同步雲端');
@@ -995,4 +997,123 @@ test('帳號改名視窗：可取消、只改這邊、或先備份再一起改�
     assert.deepEqual(JSON.parse(await page.downloads[0].text()), drawsOf(), '備份是改之前的');
     assert.match(page.downloads[1], /^gacha_改帳號名前_/);
     assert.match(node('owned-success').textContent, /2 筆也一起改了/);
+});
+
+test('登出時還有修改在存：不等它，畫面和視窗文字馬上清掉，存完也不再出現', async () => {
+    const mine = accountsData(accountRow('a_1', '甲的帳號', []));
+    let finish;
+    const page = await openPage({
+        importLocal: async () => mine,
+        cloud: { save: () => new Promise((resolve) => { finish = resolve; }) }
+    });
+    const node = (id) => page.nodes.get(id);
+    await page.auth({ uid: 'a' });
+    assert.equal(node('account-name').value, '甲的帳號');
+    node('account-draws-message').textContent = '帳號是「甲的帳號」';
+    node('account-add').dispatch('submit');
+    const signedOut = page.auth(null);
+    assert.equal(node('account-name').value, '');
+    assert.equal(node('account-draws-message').textContent, '');
+    finish(mine);
+    await signedOut;
+    assert.equal(node('account-name').value, '');
+    assert.equal(node('owned-editor').disabled, false);
+    assert.equal(page.events.at(-1), '未登入・僅存本機');
+});
+
+test('改帳號名：登出時收起來、還沒補存的抽卡修改也會擋下一起改', async () => {
+    const asked = [];
+    const page = await openPage({
+        importLocal: async () => accountsData(accountRow('a_1', '大號', ['大號'])), draws: drawsOf,
+        shared: { unsyncedTools: (_, uid) => { asked.push(uid); return ['抽卡統計']; } }
+    });
+    const node = (id) => page.nodes.get(id);
+    await page.auth({ uid: 'a' });
+    node('account-name').value = '主帳';
+    node('account-rename').dispatch('submit');
+    await flush();
+    assert.deepEqual(asked, ['a']);
+    assert.equal(node('account-draws-sync').hidden, true);
+    assert.match(node('account-draws-message').textContent, /還有沒上傳的修改/);
+});
+
+test('雲端不收本機清單時說明，雲端資料照常使用', async () => {
+    const page = await openPage({ async importLocal({ onImportFailed }) { onImportFailed(); return rosterData(); } });
+    await page.auth({ uid: 'a' });
+    assert.match(page.nodes.get('owned-local-notice').textContent, /雲端沒有收下/);
+    assert.equal(page.nodes.get('owned-editor').disabled, false);
+});
+
+test('按登出時還在存：等它存完；沒存成或等太久就不登出，填的內容還在', async () => {
+    let settle;
+    const page = await openPage({
+        importLocal: async () => accountsData(accountRow('a_1', '甲的帳號', [])),
+        cloud: { save: () => new Promise((resolve, reject) => { settle = { resolve, reject }; }) }
+    });
+    const node = (id) => page.nodes.get(id);
+    await page.auth({ uid: 'a' });
+    assert.equal(await page.beforeSignOut(), '');
+    const start = () => { node('account-new-name').value = '新帳'; node('account-add').dispatch('submit'); return page.beforeSignOut(); };
+    let waiting = start();
+    settle.resolve(rosterData());
+    assert.equal(await waiting, '');
+    waiting = start();
+    settle.reject(new Error('失敗'));
+    assert.match(await waiting, /還沒登出/);
+    assert.equal(node('account-new-name').value, '新帳');
+    waiting = start();
+    [...page.timers.values()].filter(({ delay }) => delay === 10000).forEach(({ callback }) => callback());
+    assert.match(await waiting, /還沒登出/);
+    assert.equal(await page.beforeSignOut(), '', '說明過還是要登出就不再等');
+});
+
+test('登入時本機那筆沒存成：說明，不無聲清掉', async () => {
+    let reject;
+    const page = await openPage({ save: () => new Promise((_, fail) => { reject = fail; }) });
+    page.nodes.get('account-add').dispatch('submit');
+    const signIn = page.auth({ uid: 'a' });
+    reject(new Error('空間不足'));
+    await signIn;
+    assert.match(page.nodes.get('owned-error').textContent, /沒有存到這台裝置/);
+    assert.equal(page.events.at(-1), '已同步雲端');
+});
+
+test('在別頁換人時還在存的那筆沒存成：新帳號照常開啟，並提示', async () => {
+    let reject;
+    const page = await openPage({ cloud: { save: () => new Promise((_, fail) => { reject = fail; }) } });
+    await page.auth({ uid: 'a' });
+    page.nodes.get('account-add').dispatch('submit');
+    await page.auth({ uid: 'b' });
+    assert.equal(page.events.at(-1), '已同步雲端');
+    assert.equal(page.nodes.get('owned-editor').disabled, false);
+    reject(new Error('登入狀態已變更'));
+    await flush();
+    assert.match(page.nodes.get('owned-error').textContent, /沒有存成/);
+    assert.equal(page.nodes.get('owned-editor').disabled, false);
+});
+
+test('本機改名等著存時換人登入：不改到另一個帳號的抽卡紀錄', () => {
+    for (const [key, value] of [['ms.gacha.last_uid', 'b'], ['ms.gacha.signed_edit', '{"uid":"b"}'], ['gacha_last_uid_v1', 'b']]) {
+        const values = { gachaRecords: JSON.stringify(records), owned: 'old' };
+        const early = localStorageWithDrawRename(drawStorage(values), rewriteDraw);
+        values[key] = value;
+        const before = { ...values };
+        for (const store of [early, localStorageWithDrawRename(drawStorage(values), rewriteDraw)]) {
+            assert.throws(() => store.setItem('owned', 'new'), /是登入帳號的/);
+            assert.deepEqual(values, before);
+        }
+    }
+});
+
+test('改帳號名：雲端沒有相符的紀錄，但有還沒補存的修改時也先提醒', async () => {
+    const page = await openPage({
+        importLocal: async () => accountsData(accountRow('a_1', '大號', ['大號'])), draws: () => [],
+        shared: { unsyncedTools: () => ['抽卡統計'] }
+    });
+    await page.auth({ uid: 'a' });
+    page.nodes.get('account-name').value = '主帳';
+    page.nodes.get('account-rename').dispatch('submit');
+    await flush();
+    assert.equal(page.nodes.get('account-draws-dialog').open, true);
+    assert.match(page.nodes.get('account-draws-message').textContent, /還有沒上傳的修改/);
 });

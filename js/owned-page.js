@@ -187,9 +187,13 @@
     }
 
     function localStorageWithDrawRename(storage, rewriteDraw) {
+        // 未登入時只改沒有主人的本機抽卡紀錄；按下改名前後都可能已在別頁登入，寫入前才看
+        const hasOwner = () => !!(storage.getItem('ms.gacha.last_uid') || storage.getItem('ms.gacha.signed_edit')
+            || (!storage.getItem('ms.gacha.migrated') && storage.getItem('gacha_last_uid_v1')));
         return {
             getItem: (key) => storage.getItem(key),
             setItem(key, value) {
+                if (hasOwner()) throw new Error('這台裝置的抽卡紀錄是登入帳號的，沒有修改。請登入後再改。');
                 const raw = storage.getItem(DRAW_RECORDS_KEY);
                 if (raw === null) throw new Error('找不到本機抽卡紀錄。');
                 let records;
@@ -631,10 +635,12 @@
 
         function save(edit, onSaved, options) {
             if (busy || !ready) return;
-            pendingSave = saveChanges(edit, onSaved, options).finally(() => { pendingSave = undefined; });
-            return pendingSave;
+            const saving = saveChanges(edit, onSaved, options).finally(() => { if (pendingSave === saving) pendingSave = undefined; });
+            pendingSave = saving;
+            return saving;
         }
 
+        // 有存成就回傳 true
         async function saveChanges(edit, onSaved, { update, rewriteDraw, dialog } = {}) {
             const activeRevision = revision;
             setBusy(true);
@@ -644,12 +650,13 @@
                 const target = rewriteDraw ? storeWithDrawRename(activeRevision, rewriteDraw) : store;
                 const next = update ? await target.update((latest) => edit(latest, now))
                     : await target.save(data, edit(data, now));
-                if (activeRevision !== revision) return;
+                if (activeRevision !== revision) return true;
                 data = next;
                 if (user) S.setStatus('online', '已同步雲端');
                 onSaved?.();
                 render();
                 if (user) channel?.postMessage(authKey(user.uid));
+                return true;
             } catch (cause) {
                 if (activeRevision === revision) {
                     if (cause instanceof O.LocalRosterFormatError) showLocalReadFailure();
@@ -716,6 +723,10 @@
                     checkAuth();
                     showDamagedLocal();
                 },
+                onImportFailed() {
+                    checkAuth();
+                    showLocalNotice('這台裝置上的角色資料太大或內容不正確，雲端沒有收下。這台的資料還留著，雲端的資料照常使用。');
+                },
                 backup(cloud) {
                     checkAuth();
                     downloadJson(JSON.stringify(cloud, null, 2), 'owned_cloud_backup_');
@@ -735,6 +746,25 @@
                 ? '這裡顯示登入前留在這台裝置的角色資料。登入後的變更存在雲端。' : '');
         }
 
+        // 登入、登出、換帳號時清掉畫面上前一份資料，關掉的視窗裡也不留
+        function clearView() {
+            data = O.emptyRoster();
+            accountId = '';
+            draftTags.clear();
+            $('account-new-name').value = '';
+            search.value = '';
+            unitSearch.value = '';
+            editSearch.value = '';
+            unitTags.value = '';
+            editChoice.replaceChildren();
+            $('unit-dialog-current').textContent = '';
+            $('account-draws-message').textContent = '';
+            filters = { elements: [], status: '' };
+            updateFilterButton();
+            renderChoices();
+            render();
+        }
+
         // 初次開頁先顯示本機資料，等登入服務回報後才標示未登入。
         let localStatus = '確認登入中…';
         async function openFor(nextUser) {
@@ -742,9 +772,17 @@
             if (accountDraws.open) accountDraws.close();
             if (filterDialog.open) filterDialog.close();
             const sequence = ++openSequence;
+            if (user && pendingSave) {
+                // 在別的頁面登出或換人時還在存：不等它，前一個帳號的資料馬上收掉；沒存成就說一聲
+                pendingSave.then((saved) => {
+                    if (!saved) showError((error.hidden ? '' : error.textContent + ' ') + '登入狀態變更時，有一筆修改還沒存到雲端，沒有存成。請用原本的帳號登入後再改一次。');
+                });
+                pendingSave = undefined;
+            }
+            let localLost = false;
             if (pendingSave) {
                 ready = false;
-                await pendingSave;
+                localLost = !(await pendingSave);
                 if (sequence !== openSequence) return;
             }
             const activeRevision = ++revision;
@@ -754,21 +792,10 @@
             needsRefresh = false;
             retry.hidden = true;
             setBusy(true);
-            showError('');
+            showError(localLost ? '登入時有一筆修改沒有存到這台裝置，請再改一次。' : '');
             showSuccess();
             showLocalNotice();
-            if (wasCloud || user) {
-                data = O.emptyRoster();
-                accountId = '';
-                draftTags.clear();
-                $('account-new-name').value = '';
-                search.value = '';
-                unitSearch.value = '';
-                filters = { elements: [], status: '' };
-                updateFilterButton();
-                renderChoices();
-                render();
-            }
+            if (wasCloud || user) clearView();
             S.setStatus(user ? 'saving' : 'local', user ? '正在讀取雲端…' : localStatus);
             try {
                 const nextStore = user ? cloudStore(user.uid, activeRevision) : localStore;
@@ -872,6 +899,9 @@
 
         function hasUnsyncedDraws() {
             try {
+                // 登出時收起來、還沒補存的也算
+                const { unsyncedTools } = root.MSShared || {};
+                if (user && unsyncedTools) return unsyncedTools(storage, user.uid).includes('抽卡統計');
                 return !!user && storage.getItem(DRAW_UNSYNCED_KEY) === '1' && storage.getItem('ms.gacha.last_uid') === user.uid;
             } catch { return false; }
         }
@@ -892,10 +922,11 @@
             const records = await readDraws();
             if (!records) return;
             const found = accountDrawRename(data, account, name, records);
-            if (!found) return renameAccountOnly(id, name);
-            const { from, count } = found;
+            const unsynced = hasUnsyncedDraws();
+            if (!found && !unsynced) return renameAccountOnly(id, name);
+            const { from, count } = found || {};
             // 這台有還沒上傳的抽卡修改：雲端改完名，那幾筆傳上去還是舊名字
-            const blocked = found.blocked || (hasUnsyncedDraws()
+            const blocked = found?.blocked || (unsynced
                 ? '這台的抽卡統計還有沒上傳的修改，現在一起改會漏掉。請先開抽卡統計，等它同步完再回來改名。' : '');
             accountRename = { id, name };
             $('account-draws-message').textContent = blocked
@@ -1103,10 +1134,18 @@
         // 收到登入結果或登入服務逾時就解鎖；服務載入了卻一直沒回報，最多再等 10 秒
         const unlock = () => { $('owned-editor').inert = false; };
         $('owned-editor').inert = true;
+        let givenUp;   // 等太久、已經說明過的那筆：再按一次登出就不等了
         S.initAuth((nextUser) => {
             localStatus = '未登入・僅存本機';
             unlock();
             return openFor(nextUser);
+        }, async () => {
+            const waiting = pendingSave;
+            if (!waiting || waiting === givenUp) return '';
+            // 還在存就等它存完再登出，最多 10 秒；沒存成就先不登出，填的內容還在
+            const saved = await Promise.race([waiting, new Promise((resolve) => root.setTimeout(resolve, 10000))]);
+            if (!saved) givenUp = waiting;
+            return saved ? '' : '還沒登出：剛才的修改還沒存到雲端。請等它存好，或確認不要了再按一次「登出」。';
         }).then((available) => {
             if (available) root.setTimeout?.(unlock, 10000);
             else unlock();

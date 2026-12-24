@@ -181,6 +181,8 @@ document.addEventListener('DOMContentLoaded', () => {
             return;
         }
         S.setStatus('saving', '正在讀取雲端…');
+        // 畫面上可能是別人的紀錄 (換帳號，或開頁先顯示的)：讀到之前只顯示確定是自己的
+        setRecords(S.readRecordsOnDevice(user.uid), 'pending');
         try {
             const list = await S.readCloudRecords(user.uid);
             if (token !== loadToken) return;
@@ -190,7 +192,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (token !== loadToken) return;
             console.error('[CLOUD] 讀取抽卡紀錄失敗', e);
             S.setStatus('error', '讀不到雲端・改讀本機');
-            setRecords(S.readLocalRecords(), 'cloud-error');
+            setRecords(S.readRecordsOnDevice(user.uid), 'cloud-error');
         }
     }
 
@@ -208,7 +210,7 @@ document.addEventListener('DOMContentLoaded', () => {
     // =====================================================
     function renderNotice() {
         const text = source === 'cloud-error'
-            ? '雲端抽卡紀錄讀取失敗，目前顯示這台裝置的紀錄。請重新整理後再試。' : '';
+            ? `雲端抽卡紀錄讀取失敗，${records.length ? '目前顯示這台裝置的紀錄。' : ''}請重新整理後再試。` : '';
         els.notice.hidden = !text;
         els.notice.textContent = text || '';
         els.notice.classList.toggle('is-error', source === 'cloud-error');
@@ -563,6 +565,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     function setEditMode(on) {
         editMode = on;
+        if (!on && els.merge.open) els.merge.close();
         document.body.classList.toggle('edit-mode', on);
         els.editBtn.setAttribute('aria-pressed', String(on));
         els.editBtn.textContent = on ? '離開編輯模式' : '編輯模式';

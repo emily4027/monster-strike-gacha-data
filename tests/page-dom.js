@@ -110,7 +110,7 @@ async function openPage(page, { search = '', hostname = 'localhost', local = rec
             loadRoster: async () => ({ data: { characters: [] } }), loadNameFixes: async () => null,
             loadElementClasses: async () => () => '', checkAdmin: async () => admin,
             initAuth: async fn => { fn(user); return true; },
-            readLocalRecords: () => local, readSignedOutRecords: () => local, readCloudRecords: async () => records, ...shared
+            readLocalRecords: () => local, readSignedOutRecords: () => local, readRecordsOnDevice: () => local, readCloudRecords: async () => records, ...shared
         },
         ...globals
     };

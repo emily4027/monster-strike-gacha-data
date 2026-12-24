@@ -84,6 +84,11 @@ document.addEventListener('DOMContentLoaded', () => {
         eventsSource = EVENTS_SOURCE_LABELS[result.source] || '';
     }
 
+    // 記住的帳號名不是現在這些紀錄裡的：別的帳號留下的，清掉
+    function dropOldAccountFilter() {
+        if (!C.accountNames(records).includes(S.storage.get(ACCOUNT_FILTER_KEY))) S.storage.set(ACCOUNT_FILTER_KEY, '');
+    }
+
     async function refreshRecords() {
         if (currentUser) {
             const user = currentUser;
@@ -97,6 +102,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 records = result;
                 recordsSource = 'cloud';
                 recordsState = 'ready';
+                dropOldAccountFilter();
                 S.setStatus('online', '已同步雲端');
             } catch (error) {
                 if (user !== currentUser) return;
@@ -557,6 +563,7 @@ document.addEventListener('DOMContentLoaded', () => {
             node.addEventListener('hidden.bs.modal', () => {
                 openedEvent = null;
                 editing = false;
+                modalBody.replaceChildren();   // 抽卡紀錄不留在關掉的視窗裡
                 returnFocusTarget().focus();
                 opener = null;
             });
@@ -654,8 +661,20 @@ document.addEventListener('DOMContentLoaded', () => {
         render();
         openFromQuery();
         const ok = await S.initAuth((user) => {
+            // 換帳號、登出：選過的帳號名不留
+            if (currentUser && currentUser.uid !== user?.uid) {
+                accountFilter.value = 'all';
+                S.storage.set(ACCOUNT_FILTER_KEY, '');
+            }
             currentUser = user;
+            // 畫面上可能是別人的紀錄 (換帳號，或開頁先顯示的)：讀到之前只留確定是自己的
+            if (user) {
+                records = S.readRecordsOnDevice(user.uid);
+                updateAccountFilter();
+            }
             refreshRecords();
+            // 在別的頁面登出時留下的也清
+            if (!user) dropOldAccountFilter();
             S.checkAdmin(user).then((admin) => {
                 if (currentUser !== user) return;
                 // 本機開發：網址加 ?previewAdmin 可以預覽管理員的畫面 (只是畫面，寫入權限仍由 Firestore 規則把關)

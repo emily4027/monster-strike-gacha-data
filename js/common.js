@@ -125,8 +125,18 @@
         }
     }
 
+    // 本機紀錄是哪個帳號的；'' = 未登入時自己記的
+    function localRecordsOwner() {
+        try {
+            return storage.get('ms.gacha.last_uid')
+                || (!storage.get('ms.gacha.migrated') && storage.get('gacha_last_uid_v1'))   // 抽卡統計還沒搬移的舊鍵名
+                || JSON.parse(storage.get('ms.gacha.signed_edit'))?.uid || '';
+        } catch (e) { return ''; }
+    }
     // 確定沒登入時用的本機紀錄：屬於某個帳號的 (在別的頁面登出後還留著) 不顯示
-    const readSignedOutRecords = () => (storage.get('ms.gacha.last_uid') ? [] : readLocalRecords());
+    const readSignedOutRecords = () => (localRecordsOwner() ? [] : readLocalRecords());
+    // 登入著、但讀不到雲端時用的本機紀錄：別的帳號留下的不顯示
+    const readRecordsOnDevice = (uid) => (['', uid].includes(localRecordsOwner()) ? readLocalRecords() : []);
 
     // 只讀取，不寫入 (抽卡統計和果實分配有版本檢查規則，這裡不碰)
     async function readCloudRecords(uid) {
@@ -319,7 +329,8 @@
     }
 
     // 登入狀態改變時呼叫 onUser(user)；Firebase 沒有載入時回傳 false
-    async function initAuth(onUser) {
+    // beforeSignOut：登出前先把還在存的存完，回傳不能登出的原因 ('' = 可以登出)
+    async function initAuth(onUser, beforeSignOut = () => '') {
         const loginBtn = document.getElementById('google-login-btn');
         const INCOMPLETE = '頁面沒有載入完整，請重新整理後再試一次。';
         const loaded = waitForFirebase();
@@ -343,20 +354,41 @@
             return false;
         }
         const { onAuthStateChanged, signOut } = fns();
+        let session = 0;   // 登入狀態換過就加一：舊的登出要求不影響之後登入的人
         onAuthStateChanged(root.firebaseAuth, (user) => {
+            session++;
             renderAuthUI(user);
+            // 在別的頁面登出、登入失效，或逾時後才登出成功：這台電腦上的帳號資料也要清
+            if (!user) MS?.clearSignedOutData?.();
             onUser(user);
             reported();
         });
-        document.getElementById('logout-btn').addEventListener('click', async () => {
-            if (!confirm('登出後，其他工具（抽卡統計、果實分配、羈絆場次）也會一起登出。確定要登出嗎？')) return;
+        const logoutBtn = document.getElementById('logout-btn');
+        logoutBtn.addEventListener('click', async () => {
+            // 別的工具還有沒上傳的修改時，合成一個視窗問，不連問兩次
+            const uid = root.firebaseAuth.currentUser?.uid;
+            const asked = session;
+            const changed = () => session !== asked || root.firebaseAuth.currentUser?.uid !== uid;
+            const main = document.querySelector('main');
+            const note = MS?.unsyncedNote?.(uid);
+            if (!confirm(note ? `${note}\n\n其他工具（抽卡統計、果實分配、羈絆場次）也會一起登出。`
+                : '登出後，其他工具（抽卡統計、果實分配、羈絆場次）也會一起登出。確定要登出嗎？')) return;
+            logoutBtn.disabled = true;   // 登入服務沒回應時最多等 15 秒
+            if (main) main.inert = true;   // 登出中不讓人再改東西，改了也存不進去
+            setStatus('saving', '登出中…');
             try {
+                const wait = await beforeSignOut();
+                if (changed()) return;   // 等的時候已經登出或換人
+                if (wait) { setStatus('error', wait); return; }
                 const failed = MS && MS.signOutOfGoogle
-                    ? await MS.signOutOfGoogle({ auth: root.firebaseAuth, signOut }) : await signOut(root.firebaseAuth);
-                if (failed) setStatus('error', failed);
+                    ? await MS.signOutOfGoogle({ auth: root.firebaseAuth, signOut, asked: true }) : await signOut(root.firebaseAuth);
+                if (failed && !changed()) setStatus('error', failed);
             } catch (e) {
                 console.error('[AUTH] 登出失敗', e);
-                setStatus('error', '登出失敗，請重新整理後再試一次。');
+                if (!changed()) setStatus('error', '登出失敗，請重新整理後再試一次。');
+            } finally {
+                logoutBtn.disabled = false;
+                if (main) main.inert = false;
             }
         });
         return true;
@@ -415,7 +447,7 @@
     root.Shared = {
         GACHA_LOCAL_KEY, THIS_TOOL,
         el, storage, waitForFirebase,
-        loadEvents, readLocalRecords, readSignedOutRecords, readCloudRecords, loadPools, loadPoolsData, loadRoster, saveRosterOp, loadElementClasses, loadElementTable, loadNameFixes, saveNameFix, saveEventEdit, checkAdmin, poolsForEventCount,
+        loadEvents, readLocalRecords, readSignedOutRecords, readRecordsOnDevice, readCloudRecords, loadPools, loadPoolsData, loadRoster, saveRosterOp, loadElementClasses, loadElementTable, loadNameFixes, saveNameFix, saveEventEdit, checkAdmin, poolsForEventCount,
         setStatus, initAuth, loadToolboxMenu
     };
 })(this);
