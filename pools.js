@@ -14,12 +14,14 @@
     // 比對用的名稱：全形英數轉半形、去掉空白與間隔號、不分大小寫、拿掉結尾標點
     //   「彩・獸神祭」→「彩獸神祭」、「惠比天少女組。」→「惠比天少女組」、「Midnight Party」→「midnightparty」
     function poolKey(name) {
-        return String(name || '')
+        const key = String(name || '')
             .replace(/[！-～]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0))
             .replace(/[Ⅰ-ⅿ]/g, (c) => c.normalize('NFKC'))   // 官網同一隻有時寫「海盜Ⅱ」、有時寫「海盜 II」
             .replace(/[\s·・‧•.]/g, '')
-            .toLowerCase()
-            .replace(/[。，,、!?]+$/, '');
+            .toLowerCase();
+        let end = key.length;   // 從尾端往前去標點，標點很長也只看一遍
+        while (end > 0 && '。，,、!?'.includes(key[end - 1])) end--;
+        return key.slice(0, end);
     }
 
     // pools.json → [{ pool, kind, match: [[關鍵字...]], months: ['YYYY-MM'...], chars }]

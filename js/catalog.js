@@ -33,6 +33,23 @@
     // 「虹夏*3、麒麟兒*2」→ [{ name: '虹夏', count: 3 }, { name: '麒麟兒', count: 2 }]
     //   照抄果實分配的 parseGachaCharacters，改動時兩邊要一起改
     const GACHA_NOT_CHARACTER = /^(?:[\d?？]+\s*抽|\d+\s*[顆連石]?|[NnＮｎ]連|[?？]+[.…‥。]*|保底|石|無|沒有|没有|-|－)$/;   // 和抽卡統計 notes.js 的 NOT_CHARACTER 一致
+    // 結尾的數量：「亞森*2」「亞森x2」「亞森2隻」→ { name, count }；沒有寫數量回傳 null。
+    // x 只認一個：「赫拉X*2」是「赫拉X」×2，名字結尾的 X 不能當成乘號
+    // 從尾端往前找，名稱或數字很長也只看一遍 (工具箱各工具的解析要一起改)
+    function splitTrailingCount(p) {
+        const end = /[隻體]$/.test(p) ? p.length - 1 : p.length;
+        let digits = end;
+        while (digits > 0 && p[digits - 1] >= '0' && p[digits - 1] <= '9') digits--;
+        if (digits === end) return null;
+        let cut = digits;
+        while (cut > 0 && /[*×]/.test(p[cut - 1])) cut--;
+        if (cut === digits && /[xX]/.test(p[cut - 1] || '')) cut--;
+        cut = Math.max(cut, 1);   // 名稱至少一個字
+        if (cut >= digits && end === p.length) return null;   // 「亞森5」：沒有乘號也沒有單位，數字是名稱的一部分
+        if (cut >= end) return null;
+        return { name: p.slice(0, cut), count: parseInt(p.slice(Math.max(cut, digits), end), 10) };
+    }
+
     function parseGachaCharacters(notes) {
         const counts = new Map();
         let last = '';
@@ -51,12 +68,9 @@
                 return;
             }
 
-            // x 只認一個：「赫拉X*2」是「赫拉X」×2，名字結尾的 X 不能當成乘號
-            const m = p.match(/^(.+?)(?:(?:[*×]+|[xX])(\d+)[隻體]?|(\d+)[隻體])?$/);
-            if (!m) return;
-            let name = m[1].trim();
-            let count = parseInt(m[2] || m[3] || '1', 10);
-            const lead = !m[2] && !m[3] && name.match(/^(\d+)(\D{2,}.*)$/);
+            const trailing = splitTrailingCount(p);
+            let { name, count } = trailing || { name: p, count: 1 };
+            const lead = !trailing && name.match(/^(\d+)(\D{2,}.*)$/);
             if (lead) {
                 count = parseInt(lead[1], 10);
                 name = lead[2].trim();
