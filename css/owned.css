@@ -151,7 +151,7 @@
 .owned-list > li > button { margin-inline-start: auto; }
 .owned-success {
     position: sticky;
-    top: .5rem;
+    top: calc(var(--ms-bar-h, 52px) + .25rem);   /* 排在固定頂列下面 */
     z-index: 2;
     padding: .5rem .75rem;
     background: var(--ms-surface);
