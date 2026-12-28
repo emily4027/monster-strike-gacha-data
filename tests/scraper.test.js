@@ -3,6 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const P = require('../scraper/parse.js');
+const { extractPoolData, splitArticleEvents, planPoolChanges } = require('../scraper/pool-parse.js');
 
 const article = (title, bodyLines) => `<!DOCTYPE html><html><head>
 <meta property="og:title" content="${title}｜怪物彈珠">
@@ -28,6 +29,93 @@ test('公告列表：網址、標題、去除重複', () => {
 test('HTML 轉文字：行內標籤不拆行、跳脫字元還原、略過 script', () => {
     const lines = P.htmlToLines('<p>轉蛋「<span>藍色監獄</span>」開跑！</p><div>A&amp;B&#12288;C</div><script>x</script>');
     assert.deepEqual(lines, ['轉蛋「藍色監獄」開跑！', 'A&B C']);
+});
+
+test('單日要有完整起訖時間，不能把倒序或不完整的時間當成單日', () => {
+    assert.deepEqual(P.parsePeriod('2026年12月29日 00:00～23:59'), { date: '2026-12-29', endDate: '2026-12-29' });
+    for (const range of ['23:00～01:00', '00:00～25:00', '～23:59', '00:00～23:5']) {
+        assert.equal(P.parsePeriod('2026年12月29日 ' + range), null);
+    }
+    assert.equal(P.parsePeriod('2026年2月29日 00:00～23:59'), null);
+    const single = article('「星空」轉蛋', ['「星空」轉蛋活動', '▼活動期間：', '2026年12月29日 00:00～23:59']);
+    assert.equal(P.parseArticle(single, 'u').endDate, '2026-12-29');
+});
+
+const names = ['今年最後機會！必出未獲得角色轉蛋', '保證1體！α轉蛋', '2026回顧轉蛋', '彩獸神祭',
+    '可抽2次！保證★6全明星大集合感謝轉蛋～跨年日限定～', '全明星大集合感謝After Party 瞄準屬性！保證限定10連轉蛋', '激獸神祭～年底倒數特別篇～'];
+const seven = names.map((name, i) => {
+    const date = '2026-12-' + [29, 29, 30, 30, 31, 31, 31][i];
+    return { event: '2026-12月 ' + name, date, endDate: date, tag: 'honke', source: 'u' };
+});
+const table = (pool, role) => `<table><tr><th>「${pool}」限定角色</th></tr><tr><td>${role}</td></tr></table>`;
+const countdown = '<h1>年末七種轉蛋登場</h1>' + seven.map(({ date }, i) => {
+    const day = date.slice(-2);
+    const extra = ['', '', '<h3>第1次的「上半年10連轉蛋」</h3><h3>第2次的「下半年10連轉蛋」</h3>',
+        table('彩獸神祭', '甲'), table('彩獸神祭', '其他角色'), '', table('激獸神祭', '乙')][i];
+    return `<h2>${i === 4 || i === 6 ? '' : '12月' + day + '日限定！'}「${names[i]}」</h2>
+        <p>▼活動期間：<br>2026年12月${day}日 00:00～23:59</p>${extra}`;
+}).join('') + '<h3>遊戲內優惠活動</h3>▼活動期間：<br>2026年12月31日 00:00～23:59'
+    + '<h2>「追憶書庫」</h2>▼活動期間：<br>2026年12月31日 00:00～23:59';
+
+test('多日轉蛋依各自小標題與期間拆場，略過子標題和優惠', () => {
+    const first = P.parseArticle(countdown, 'u', '年末七種轉蛋登場');
+    assert.deepEqual(first, seven[0]);
+    assert.deepEqual(splitArticleEvents(first, extractPoolData(countdown)), seven);
+});
+
+test('一般公告提及轉蛋與單日活動期間，不能因此收錄', () => {
+    for (const title of ['冒險', '商店販售轉蛋券', '獸神化解禁', '寶珠優惠']) {
+        assert.equal(P.parseArticle(article(title, ['轉蛋「春季」的角色', '▼活動期間：', '2026年12月29日 00:00～23:59']), 'u'), null);
+    }
+});
+
+test('同月祭典不同日另增，重讀不重複，舊場沒貼網址也一樣', () => {
+    for (const source of ['old', undefined]) {
+        const old = [{ event: seven[3].event, date: '2026-12-06', source }, { event: '2026-12月 激獸神祭', date: '2026-12-11', source }];
+        const r = P.mergeEvents(old, seven);
+        assert.equal(r.added.length, 7);
+        assert.deepEqual(r.updated, []);
+        assert.equal(P.mergeEvents(r.events, seven).added.length, 0);
+        assert.equal(P.mergeEvents(old, [seven[3]]).added.length, 1);
+    }
+});
+
+test('清單裡不能有兩場同名：撞名的加上開始日，卡池照樣對得到；手動加的差幾天仍是同一場', () => {
+    const old = [{ event: seven[3].event, date: '2026-12-06', source: 'old' }];
+    const r = P.mergeEvents(old, seven);
+    assert.equal(new Set(r.events.map((e) => e.event)).size, 8);
+    const added = r.links.find((l) => l.scraped === seven[3]).event;
+    assert.equal(added.event, '2026-12月 彩獸神祭 (12/30)');
+    assert.equal(P.dailySection(extractPoolData(countdown), added).name, '彩獸神祭');
+    const manual = P.mergeEvents([{ event: seven[3].event, date: '2026-12-28' }], [seven[3]]);
+    assert.deepEqual([manual.added.length, manual.updated[0].source], [0, 'u']);
+});
+
+test('多場各用自己的表，同月不同名單與分不出的表只標記', () => {
+    const pools = ['彩獸神祭', '激獸神祭'].map(pool => ({ pool, kind: 'limited', months: ['2026-12'], chars: ['甲'] }));
+    const data = extractPoolData(countdown);
+    const plan = planPoolChanges({ pools }, seven.map(event => ({ event, data })));
+    assert.deepEqual(plan.changes, []);
+    assert.deepEqual(plan.flags.map(f => f.event), seven.filter((_, i) => i !== 3).map(e => e.event));
+    assert.match(plan.flags.at(-1).message, /乙.*手動處理/);
+});
+
+test('同網址各自補日期，回補同名不同日的祭典不共用配對結果', () => {
+    const events = seven.map(e => ({ ...e, endDate: '' }));
+    assert.deepEqual(P.fillEndDates(events, seven).events, seven);
+    const { buildItems } = require('../scraper/backfill.js');
+    const old = { ...seven[3], date: '2026-12-06', source: '' };
+    const rows = [old, ...seven.map(e => ({ ...e, source: '' }))];
+    const result = buildItems(rows, [{ scraped: seven[0], data: extractPoolData(countdown) }], '2026-12-01');
+    assert.equal(result.matched, 7);
+    assert.deepEqual(result.flags.map(f => f.event), [old.event]);
+});
+
+test('不借用下一層優惠的期間，也不把一般公告的轉蛋小標題當活動', () => {
+    const period = '▼活動期間：<br>2026年12月29日 00:00～23:59';
+    const body = ['<h2>「甲轉蛋」</h2>', period, '<h2>「乙轉蛋」</h2>', '<h3>優惠</h3>', period];
+    assert.equal(P.parseArticle(article('兩種轉蛋', body), 'u'), null);
+    assert.equal(P.parseArticle(article('轉蛋券商店販售', body.filter(l => !l.includes('優惠'))), 'u'), null);
 });
 
 test('期間：各種寫法', () => {

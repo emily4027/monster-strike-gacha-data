@@ -61,9 +61,18 @@ const ymd = (y, m, d) => `${y}-${pad(m)}-${pad(d)}`;
 // 「2026年11月2日（一）12:00～11月14日（六）11:59」→ { date, endDate }
 // 結束日沒寫年份時沿用開始的年份；結束月份比開始小代表跨年
 const PERIOD_RE = /(\d{4})年\s*(\d{1,2})月\s*(\d{1,2})日[^～〜~\n]*?[～〜~]\s*(?:(\d{4})年\s*)?(\d{1,2})月\s*(\d{1,2})日/;
+const DAY_RE = /(\d{4})年\s*(\d{1,2})月\s*(\d{1,2})日(?:（[一二三四五六日]）)?\s*([01]?\d|2[0-3])[:：]([0-5]\d)\s*[～〜~]\s*([01]?\d|2[0-3])[:：]([0-5]\d)\s*$/;
 function parsePeriod(line) {
     const m = String(line).match(PERIOD_RE);
-    if (!m) return null;
+    if (!m) {
+        const day = String(line).match(DAY_RE);
+        if (!day) return null;
+        const [, y, month, d, h1, min1, h2, min2] = day.map(Number);
+        if (h2 * 60 + min2 < h1 * 60 + min1) return null;
+        const date = ymd(y, month, d);
+        if (new Date(Date.UTC(y, month - 1, d)).toISOString().slice(0, 10) !== date) return null;
+        return { date, endDate: date };
+    }
     const [, y1, m1, d1, y2, m2, d2] = m.map((v) => (v === undefined ? v : Number(v)));
     let endYear = y2 || y1;
     if (!y2 && m2 < m1) endYear += 1;
@@ -74,12 +83,13 @@ function parsePeriod(line) {
 }
 
 // 期間：優先找「▼轉蛋活動期間」，其次「▼活動期間」(販售期間、BGM 變更期間等不算)
-function findPeriod(lines) {
+function findPeriod(lines, allowDay = true) {
     const labels = [/^▼?轉蛋(活動)?期間/, /^▼?活動期間/];
     for (const label of labels) {
         for (let i = 0; i < lines.length; i++) {
             if (!label.test(lines[i])) continue;
             for (let j = i; j < Math.min(i + 3, lines.length); j++) {
+                if (!allowDay && !PERIOD_RE.test(lines[j])) continue;
                 const period = parsePeriod(lines[j]);
                 if (period) return period;
             }
@@ -121,16 +131,48 @@ function guessTag(title, name) {
     return 'honke';
 }
 
+// 同篇多個單日轉蛋。只看主段落自己的期間，避免借用下層的優惠或第幾次十連。
+function dailyGachas(html) {
+    const sections = String(html).replace(/<(script|style|noscript|template)\b[^>]*>[\s\S]*?<\/\1>|<!--[\s\S]*?-->/gi, '')
+        .split(/<h2\b[^>]*>/i).slice(1);
+    const found = [];
+    for (const section of sections) {
+        const [heading, body] = section.split(/<\/h2>/i);
+        if (!body) continue;
+        const m = htmlToLines(heading).join('').match(/^(?:(\d{1,2})月(\d{1,2})日限定[！!])?「([^「」]+)」$/);
+        if (!m) continue;
+        const name = m[3].trim();
+        if (!/(?:轉蛋|獸神祭)(?:[～〜~][^～〜~]+[～〜~])?$/.test(name)
+            || /^第\d+次/.test(name) || EXCLUDE_KEYWORDS.some(k => name.includes(k))) continue;
+        // 官網有時用 h4 包住純圖片，仍屬於同一段。
+        const lead = body.replace(/<h([3-6])\b[^>]*>\s*<img\b[^>]*>\s*<\/h\1>/gi, '').split(/<h[1-6]\b/i, 1)[0];
+        const lines = htmlToLines(lead);
+        const labels = lines.filter(l => /^▼(?:轉蛋)?活動期間(?:[：:]|$)/.test(l));
+        if (labels.length !== 1) continue;
+        const line = DAY_RE.test(labels[0]) ? labels[0] : lines[lines.indexOf(labels[0]) + 1];
+        if (!DAY_RE.test(line)) continue;
+        const period = parsePeriod(line);
+        if (!period || period.date !== period.endDate) continue;
+        if (m[1] && !period.date.endsWith('-' + pad(m[1]) + '-' + pad(m[2]))) continue;
+        found.push({ name, period, body: lead });
+    }
+    return found.length >= 2 && new Set(found.map(g => matchKey(g.name))).size === found.length ? found : [];
+}
+
 // 解析一篇公告：是轉蛋活動就回傳 { event, date, endDate, tag, source }，不是就回傳 null
 function parseArticle(html, url, listTitle = '') {
     const lines = htmlToLines(html);
     const text = lines.join('\n');
     const ogTitle = (String(html).match(/<meta\s+property="og:title"\s+content="([^"]*)"/) || [])[1];
     const title = listTitle || (ogTitle ? decodeEntities(ogTitle) : '');
-    const name = findGachaName(title, text);
+    const general = /冒險|販售|商店|解禁|寶珠優惠/.test(title);
+    const daily = !general && /轉蛋/.test(title) && !COLLAB_RE.test(title) ? dailyGachas(html)[0] : null;
+    const name = daily?.name || findGachaName(title, text);
     if (!name) return null;
     if (EXCLUDE_KEYWORDS.some((k) => title.includes(k) || name.includes(k))) return null;
-    const period = findPeriod(lines);
+    // 保留原本完整日期區間的優先順序。只有單日時段時，另需轉蛋標題或專屬期間佐證。
+    const allowDay = !general && (/轉蛋|獸神祭/.test(title) || lines.some(l => /^▼轉蛋(活動)?期間/.test(l)));
+    const period = daily?.period || findPeriod(lines, false) || (allowDay && findPeriod(lines));
     if (!period) return null;
     return {
         event: `${period.date.slice(0, 4)}-${period.date.slice(5, 7)}月 ${name}`,
@@ -160,6 +202,18 @@ function sameEvent(existing, scraped) {
     return !!a && !!b && (a.includes(b) || b.includes(a));
 }
 
+// 抽卡統計用名稱認活動，清單裡不能有兩場同名：和別的日期撞名時，後來的加上開始日 (「2026-12月 彩獸神祭 (12/30)」)
+const dayMark = (date) => ` (${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))})`;
+function uniqueName(events, { event, date }) {
+    return events.some((e) => e.event === event) ? event + dayMark(date) : event;
+}
+
+function dailySection(data, event) {
+    const mark = dayMark(event.date);
+    const name = event.event.endsWith(mark) ? event.event.slice(0, -mark.length) : event.event;
+    return data.gachas.find(g => g.period.date === event.date && matchKey(g.name) === matchKey(name));
+}
+
 // 只新增、不刪除，也不改你手動設定的名稱、日期、標籤。
 // 已經抓過的公告 (source 相同) 跳過；同一天開始、名稱互相包含的活動視為同一場，只補上缺少的 endDate / source。
 // 同一篇公告拆成好幾場活動時 (分開的轉蛋，見 pool-parse.js splitArticleEvents)：
@@ -180,7 +234,7 @@ function mergeEvents(existing, scrapedList) {
     const linked = new Map();
     // 同一篇拆出的活動先全部用「名稱完全相同」對過一輪，再用 sameEvent，避免長名稱先搶走短名稱自己那一場
     order.filter((s) => perSource.get(s.source) > 1).forEach((s) => {
-        const exact = events.find((e) => !claimed.has(e) && e.event === s.event && (!e.source || e.source === s.source));
+        const exact = events.find((e) => !claimed.has(e) && e.event === s.event && (e.source ? e.source === s.source : e.date === s.date));
         if (exact) { claimed.add(exact); linked.set(s, exact); }
     });
     for (const s of order) {
@@ -200,7 +254,9 @@ function mergeEvents(existing, scrapedList) {
             const own = events.find((e) => e.source === s.source);
             if (own) { links.push({ scraped: s, event: own }); continue; }
         }
-        const match = free.find((e) => e.event === s.event)
+        // 同名但日期不同：清單那場已經有別篇公告時是另一場；沒有公告的是手動加的，日期差 7 天內視為同一場
+        const match = free.find((e) => e.event === s.event && (e.date === s.date
+            || (!siblings && !e.source && Math.abs(Date.parse(e.date) - Date.parse(s.date)) <= 7 * 86400000)))
             || free.find((e) => (!siblings || !e.source || e.source === s.source) && sameEvent(e, s));
         if (match) {
             claimed.add(match);
@@ -211,7 +267,7 @@ function mergeEvents(existing, scrapedList) {
             if (changed) updated.push(match);
             continue;
         }
-        const entry = { event: s.event, date: s.date, endDate: s.endDate, tag: s.tag, source: s.source };
+        const entry = { event: uniqueName(events, s), date: s.date, endDate: s.endDate, tag: s.tag, source: s.source };
         events.push(entry);
         added.push(entry);
         claimed.add(entry);
@@ -235,11 +291,11 @@ function daysSinceLatest(urls, today) {
 }
 
 // 管理員貼了公告網址的活動：公告的結束日補進清單 (只補空的結束日，其他欄位不動)
-//   fills：[{ source, endDate }]；回傳 { events, filled: [活動] }
+//   fills：[{ source, event?, endDate }]；同篇多場時依活動名稱分開補
 function fillEndDates(existing, fills) {
     const filled = [];
     const events = existing.map((e) => {
-        const f = fills.find((x) => x.source && x.source === e.source);
+        const f = fills.find((x) => x.source && x.source === e.source && (!x.event || x.event === e.event));
         if (!f || e.endDate || !/^\d{4}-\d{2}-\d{2}$/.test(String(f.endDate)) || f.endDate < e.date) return e;
         const next = { ...e, endDate: f.endDate };
         filled.push(next);
@@ -250,6 +306,6 @@ function fillEndDates(existing, fills) {
 
 module.exports = {
     SITE, EXCLUDE_KEYWORDS,
-    htmlToLines, parseNewsList, parsePeriod, findPeriod, findGachaName, guessTag, parseArticle,
-    matchKey, sameEvent, mergeEvents, fillEndDates, findEvent, daysSinceLatest
+    htmlToLines, parseNewsList, parsePeriod, findPeriod, findGachaName, guessTag, parseArticle, dailyGachas,
+    matchKey, sameEvent, dailySection, mergeEvents, fillEndDates, findEvent, daysSinceLatest
 };

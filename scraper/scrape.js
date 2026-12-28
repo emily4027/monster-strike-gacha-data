@@ -13,7 +13,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { SITE, parseNewsList, parseArticle, mergeEvents, fillEndDates, findEvent } = require('./parse.js');
+const { SITE, parseNewsList, parseArticle, mergeEvents, fillEndDates, findEvent, dailySection } = require('./parse.js');
 const { extractPoolData, splitArticleEvents } = require('./pool-parse.js');
 
 const NEWS_URL = `${SITE}/news/`;
@@ -111,14 +111,20 @@ async function scrapeLinkedEvents(events, poolSeen, skip) {
     const todo = events.filter((e) => typeof e.source === 'string' && e.source.startsWith(`${SITE}/`)
         && !poolSeen.has(e.source) && !skip.has(e.source));
     const found = [];
-    for (const event of todo) {
+    // 同一網址只抓一次，整組處理完才記入 pool-seen。
+    const sources = new Set(todo.map(e => e.source));
+    for (const source of sources) {
         try {
-            const html = await fetchText(event.source);
-            const parsed = parseArticle(html, event.source);
-            found.push({ event, endDate: parsed ? parsed.endDate : '', poolData: extractPoolData(html) });
-            console.log(`[貼上的公告] ${event.event} ${event.source}`);
+            const html = await fetchText(source);
+            const parsed = parseArticle(html, source);
+            const poolData = extractPoolData(html);
+            for (const event of todo.filter(e => e.source === source)) {
+                const period = poolData.daily ? dailySection(poolData, event)?.period : parsed;
+                found.push({ event, endDate: period?.endDate || '', poolData });
+                console.log(`[貼上的公告] ${event.event} ${source}`);
+            }
         } catch (error) {
-            console.warn(`[略過] ${event.source}：${error.message}`);
+            console.warn(`[略過] ${source}：${error.message}`);
         }
         await sleep(REQUEST_DELAY_MS);
     }
@@ -187,7 +193,7 @@ async function run() {
     if (scraped.length === 0 && linked.length === 0) { console.log('沒有新的轉蛋活動'); return; }
 
     // 寫入時在交易裡重新讀取，以最新的清單合併 (管理員剛好在改也不會被蓋掉)
-    const fills = linked.filter((l) => l.endDate).map((l) => ({ source: l.event.source, endDate: l.endDate }));
+    const fills = linked.filter((l) => l.endDate).map((l) => ({ source: l.event.source, event: l.event.event, endDate: l.endDate }));
     const result = await db.runTransaction(async (tx) => {
         const current = await tx.get(ref);
         const events = current.exists && Array.isArray(current.data().events) ? current.data().events : [];

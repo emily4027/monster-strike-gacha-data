@@ -10,7 +10,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { SITE, parseNewsList, parseArticle, matchKey } = require('./parse.js');
+const { SITE, parseNewsList, parseArticle, matchKey, dailySection } = require('./parse.js');
 const { extractPoolData } = require('./pool-parse.js');
 
 const EVENTS_REST_URL = 'https://firestore.googleapis.com/v1/projects/ms-toolbox-web/databases/(default)/documents/shared/events';
@@ -76,10 +76,12 @@ const MATCH_DAYS = 7;
 function findArticle(parsed, event) {
     const bySource = parsed.find((p) => p.scraped.source === event.source);
     if (bySource) return bySource;
+    const daily = parsed.find(p => p.data?.daily && dailySection(p.data, event));
+    if (daily) return daily;
     const key = matchKey(event.event);
     const days = (p) => Math.abs(Date.parse(p.scraped.date) - Date.parse(event.date)) / 86400000;
     return parsed
-        .filter((p) => days(p) <= MATCH_DAYS)
+        .filter((p) => !p.data?.daily && days(p) <= MATCH_DAYS)
         .filter((p) => {
             // 公告判斷出的轉蛋名稱、公告裡任何一個轉蛋段落的名稱，或限定角色表寫的卡池名稱
             //   (新年特別版的公告判斷出的名稱是「新年！特別額外附贈 超獸神祭」，表頭是「超獸神祭」)
@@ -135,7 +137,7 @@ function buildItems(events, parsed, since) {
     events.forEach((event) => {
         const found = findArticle(parsed, event);
         if (!found) return;
-        matched.add(event.event);
+        matched.add(event);
         items.push({ event: { event: event.event, date: event.date, tag: event.tag, source: found.scraped.source }, data: found.data });
     });
 
@@ -159,7 +161,7 @@ function buildItems(events, parsed, since) {
         }));
 
     // 對不上公告的活動列出來，不用猜的
-    const flags = events.filter((e) => !matched.has(e.event))
+    const flags = events.filter((e) => !matched.has(e))
         .sort((a, b) => a.date.localeCompare(b.date))
         .map((e) => ({ event: e.event, source: '', message: '找不到對應的官網公告（名稱或開始日和公告不同，或官網沒有另外發公告），卡池沒有更新' }));
     return { items, flags, matched: matched.size };

@@ -17,7 +17,7 @@
 
 const { poolKey, readPools, matchingPools, poolsForEvent, eventMonth } = require('../pools.js');
 const { differsByOneCjk } = require('../js/catalog.js');
-const { matchKey, htmlToLines, findPeriod } = require('./parse.js');
+const { matchKey, htmlToLines, findPeriod, dailyGachas, dailySection } = require('./parse.js');
 
 // ---- HTML 小工具 ----
 const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', '#39': "'" };
@@ -479,6 +479,22 @@ const isCollabRarity = (rarity) => {
 // 公告 → 卡池需要的資料 (存起來，之後再和 pools.json 比對)
 //   elementOf：{ 名稱: 屬性 }，來自限定角色名單的文字顏色、屬性表頭、合作角色表的屬性欄
 function extractPoolData(html) {
+    const daily = dailyGachas(html);
+    if (daily.length) {
+        // 各段獨立讀表，只採用表頭明確對到該場的唯一名單。
+        const limited = [];
+        const elementOf = {};
+        const gachas = daily.map(({ name, period, body }) => {
+            const tables = parseLimitedTables(body);
+            const [list] = tables.limited;
+            if (tables.limited.length === 1 && list.poolName && list.poolName === name.split(/[～〜~]/)[0]) {
+                limited.push({ ...list, section: name });
+                Object.assign(elementOf, tables.elementOf);
+            }
+            return { name, period };
+        });
+        return { daily: true, gachas, limited, elementOf, elements: {}, elementOfLow: {}, collab: [], unread: [], unknown: [] };
+    }
     const tables = parseLimitedTables(html);
     const { elements, elementOf } = tables;
     // 沒有限定角色表的公告 (季節限定等新系列轉蛋) 才看小標題的名單
@@ -864,7 +880,7 @@ function planCollab(poolsData, item) {
 // 本家限定卡池的一期名單 → 變動 (pool 不存在時新增卡池)
 //   exact：選填。活動名稱本身對不到這個卡池時 (「怪物彈珠世代」同時開各年份的卡池)，
 //          在這期的版本加上 "=活動名稱" 的比對，讓這場活動也列出這個卡池
-function planLimitedList(poolsData, event, pool, rawNames, exact) {
+function planLimitedList(poolsData, event, pool, rawNames, exact, daily = false) {
     const exactKey = exact ? `=${exact}` : '';
     const withExact = (match, fallback) => {
         const list = Array.isArray(match) && match.length ? match : [fallback];
@@ -906,7 +922,7 @@ function planLimitedList(poolsData, event, pool, rawNames, exact) {
         if (event.unlogged) return none;
         const variant = event.event.replace(/^\d{4}-\d{1,2}月\s*/, '').trim();
         // 已經是 variant 版本、或活動名稱就只是卡池名稱 (分不出是哪一個轉蛋) → 只標出來
-        if (own[0].variant || poolKey(variant) === poolKey(pool)) {
+        if (daily || own[0].variant || poolKey(variant) === poolKey(pool)) {
             flag(`「${pool}」${month}${own[0].variant ? `（${own[0].variant}）` : ''} 已經有一個版本，這期公告的名單不同（多了：${d.added.join('、') || '無'}；少了：${d.removed.join('、') || '無'}），需要手動處理`);
             return none;
         }
@@ -1140,6 +1156,17 @@ function planHonke(poolsData, item, earlierFlags) {
 //   本家活動：本家限定卡池
 //   合作活動：合作卡池；活動名稱也對到本家限定卡池時 (合作祭典) 再更新本家限定卡池，兩種卡池分開
 function planOne(poolsData, item) {
+    if (item.data.daily) {
+        const { event, data } = item;
+        const own = dailySection(data, event);
+        const list = own && data.limited.find(l => l.section === own.name);
+        if (event.unlogged) return result(poolsData, null, []);
+        if (!list || event.tag !== 'honke' || !eventMonth(event.event)) {
+            return result(poolsData, null, [{ event: event.event, source: event.source,
+                message: '無法確認這場轉蛋專屬的限定角色表，卡池沒有更新，需要手動處理' }]);
+        }
+        return planLimitedList(poolsData, event, list.poolName, list.names, '', true);
+    }
     if (item.event.unlogged && item.event.tag !== 'collab') {
         // 活動清單沒有的本家祭典 (回補用)：只加進已經有的卡池，不新增卡池、不標出來
         const parsed = readPools(poolsData);
