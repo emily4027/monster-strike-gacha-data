@@ -154,7 +154,8 @@ function dailyGachas(html) {
         const period = parsePeriod(line);
         if (!period || period.date !== period.endDate) continue;
         if (m[1] && !period.date.endsWith('-' + pad(m[1]) + '-' + pad(m[2]))) continue;
-        found.push({ name, period, body: lead });
+        // 限定表仍只讀開頭，分次摺疊名單可能在後面的 h3 下。
+        found.push({ name, period, body: lead, section: body });
     }
     return found.length >= 2 && new Set(found.map(g => matchKey(g.name))).size === found.length ? found : [];
 }
@@ -167,7 +168,14 @@ function parseArticle(html, url, listTitle = '') {
     const title = listTitle || (ogTitle ? decodeEntities(ogTitle) : '');
     const general = /冒險|販售|商店|解禁|寶珠優惠/.test(title);
     const daily = !general && /轉蛋/.test(title) && !COLLAB_RE.test(title) ? dailyGachas(html)[0] : null;
-    const name = daily?.name || findGachaName(title, text);
+    let name = daily?.name || findGachaName(title, text);
+    // 單場大名單可能只有「保證★6…轉蛋」標題，沒有一般的「X」轉蛋活動字樣。
+    if (!name && !general && title.includes('轉蛋') && /▼\s*「[^「」]+」[^\n]*角色名單[（(]點擊展開/.test(text)) {
+        const titles = [...title.matchAll(/「([^「」]*轉蛋[^「」]*)」/g)].map(m => m[1].trim());
+        const headings = lines.map(l => l.match(/^(?:\d+月\d+日限定[！!])?「([^「」]*轉蛋[^「」]*)」$/)?.[1]).filter(Boolean);
+        if (headings.length === 1) name = headings[0];
+        else if (!headings.length && titles.length === 1) name = titles[0];
+    }
     if (!name) return null;
     if (EXCLUDE_KEYWORDS.some((k) => title.includes(k) || name.includes(k))) return null;
     // 保留原本完整日期區間的優先順序。只有單日時段時，另需轉蛋標題或專屬期間佐證。

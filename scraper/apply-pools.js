@@ -7,7 +7,7 @@
 // GitHub Actions 會在 pools-update 分支上執行這支程式，再開 PR 給管理員確認 (見 scraper/pool-pr.sh)。
 //
 // pools.json 的 chars 是名冊的編號。pool-parse.js 內部用名稱比對，所以這裡讀檔時把編號換成名稱、
-// 寫檔時換回編號；名冊沒有的名稱 (新角色) 在寫檔時編新的編號。屬性也記在名冊裡。
+// 寫檔時換回編號。名冊沒有的名稱在限定、合作卡池會編新號，單場名單則保留名稱。
 // 名冊只放卡池裡的角色 (★6 的限定、期間限定，★5、★6 的合作)；公告屬性欄的其他角色 (常駐、★4、合作禮包…) 只寫進屬性表 elements.json。
 'use strict';
 
@@ -35,6 +35,8 @@ function applyPools({ pools, roster, elements, overrides, items, flags }) {
         global: { ...fromRoster.global, ...((overrides && overrides.global) || {}) },
         pools: { ...fromRoster.pools, ...((overrides && overrides.pools) || {}) },
         rosterKeys: new Set(byKey.keys()),
+        lineupNames: new Map([...Object.entries(table).map(([name, element]) => [poolKey(name), { name, element }]), ...byKey]),
+        lineupSpellings: [...new Set([...Object.keys(table), ...(roster.characters || []).flatMap(R.namesOf)])],
         // 名冊的類別 { 比對用名稱: kind }：新系列轉蛋判斷哪些角色是限定 (角色頁標過的以名冊為準)；屬性表 (常駐等) 的名稱算 regular
         kinds: {
             ...Object.fromEntries(Object.keys((elements && elements.elements) || {}).map((n) => [poolKey(n), 'regular'])),
@@ -69,7 +71,10 @@ function applyPools({ pools, roster, elements, overrides, items, flags }) {
     }
     if (withElements.filled) lines.push(...(added.length ? [] : ['### 角色名冊', '']), `- 補上 ${withElements.filled} 個角色的屬性`);
     if (withElements.others) lines.push(...(added.length || withElements.filled ? [] : ['### 角色名冊', '']), `- 屬性表（elements.json，名冊以外的角色）補上 ${withElements.others} 個名稱的屬性`);
-    if (regulars.length) lines.push(...(lines.length ? [] : ['### 角色名冊', '']), `- 屬性表（elements.json）記下 ${regulars.length} 個新系列的常駐角色：${regulars.join('、')}`);
+    if (regulars.length) {
+        const label = result.changes.some(c => c.type.endsWith('-lineup')) ? '名冊外的角色' : '新系列的常駐角色';
+        lines.push(...(lines.length ? [] : ['### 角色名冊', '']), `- 屬性表（elements.json）記下 ${regulars.length} 個${label}：${regulars.join('、')}`);
+    }
     return {
         poolsText: formatPoolsJson(converted.pools),
         rosterText: R.formatRoster(moved.data),

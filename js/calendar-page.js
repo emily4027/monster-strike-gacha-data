@@ -342,11 +342,45 @@ document.addEventListener('DOMContentLoaded', () => {
     // =====================================================
     const characterLink = (name) => `characters.html?q=${encodeURIComponent(name)}`;
 
+    // 大名單 (全明星、α轉蛋…)：先列抽到誰，各屬性點了才展開
+    const ELEMENT_TABS = [['火', 'el-fire'], ['水', 'el-water'], ['木', 'el-wood'], ['光', 'el-light'], ['闇', 'el-dark'], ['其他', '']];
+    function renderLineup(names, countOf, charChip) {
+        const box = el('div', 'pool-lineup');
+        const got = names.filter(countOf);
+        if (got.length > 0) {
+            const chips = el('div', 'pool-chars');
+            got.forEach((name) => chips.appendChild(charChip(name)));
+            box.appendChild(chips);
+        }
+        const tabs = el('div', 'char-big-tabs');
+        const list = el('div', 'pool-chars');
+        list.hidden = true;
+        ELEMENT_TABS.forEach(([label, cls]) => {
+            const mine = names.filter((name) => elementClass(name) === cls);
+            if (mine.length === 0) return;
+            const btn = el('button', `char-big-tab ${cls ? '' : 'el-other'}`);
+            btn.type = 'button';
+            if (cls) btn.style.setProperty('--el', `var(--${cls})`);
+            btn.append(el('b', '', label), el('span', '', String(mine.length)));
+            btn.setAttribute('aria-expanded', 'false');
+            btn.setAttribute('aria-label', `${label}${cls ? '屬性' : ''} ${mine.length} 隻`);
+            btn.addEventListener('click', () => {
+                const open = btn.getAttribute('aria-expanded') !== 'true';
+                tabs.querySelectorAll('button').forEach((b) => b.setAttribute('aria-expanded', String(b === btn && open)));
+                list.hidden = !open;
+                list.replaceChildren(...(open ? mine.map(charChip) : []));
+            });
+            tabs.appendChild(btn);
+        });
+        box.append(tabs, list);
+        return box;
+    }
+
     // 這期卡池：pools.json 裡符合活動名稱與年月的卡池；抽到的角色加上 ✓ 和數量
     function renderPoolSection(e, entry) {
         const section = el('div', 'event-pools');
         section.appendChild(el('h3', 'fs-6 fw-bold mt-3', '這期卡池'));
-        const found = poolsForEvent(pools, e.event);
+        const found = poolsForEvent(pools, e.event, { lineup: true });
         if (found.length === 0) {
             section.appendChild(el('p', 'text-muted small mb-0', poolsLoaded
                 ? '目前沒有這期的卡池資料。' : '正在讀取卡池…'));
@@ -358,19 +392,23 @@ document.addEventListener('DOMContentLoaded', () => {
         found.forEach((p) => {
             const block = el('div', 'pool-block');
             const head = el('div', 'pool-head');
-            head.appendChild(el('span', `pool-badge pool-${p.kind}`, p.kind !== 'collab' ? '本家限定' : (p.rerun || /（\d{4}-\d{2}\s*複刻）$/.test(p.pool) ? '合作限定・複刻' : '合作限定')));
+            head.appendChild(el('span', `pool-badge pool-${p.kind}`, p.kind === 'lineup' ? '限定角色' : p.kind !== 'collab' ? '本家限定' : (p.rerun || /（\d{4}-\d{2}\s*複刻）$/.test(p.pool) ? '合作限定・複刻' : '合作限定')));
             // 複刻的卡池顯示它自己的標題 (「第1彈」，或那個轉蛋的名稱)，不是「主卡池・複刻 N」
-            head.appendChild(el('span', 'pool-name', p.label || p.pool));
+            head.appendChild(el('span', 'pool-name', p.kind === 'lineup' ? `共 ${p.chars.length} 隻` : p.label || p.pool));
             block.appendChild(head);
-            const chips = el('div', 'pool-chars');
-            p.chars.forEach((name) => {
+            const charChip = (name) => {
                 const count = countOf(name);
                 const chip = el('a', `pool-char ${elementClass(name)}` + (count ? ' got' : ''), count ? `✓ ${name} ×${count}` : name);
                 chip.href = characterLink(name);
                 chip.title = count ? `抽到 ${count} 隻，看角色頁的紀錄` : '看角色頁的紀錄';
-                chips.appendChild(chip);
-            });
-            block.appendChild(chips);
+                return chip;
+            };
+            if (p.kind === 'lineup' && p.chars.length > 30) block.appendChild(renderLineup(p.chars, countOf, charChip));
+            else {
+                const chips = el('div', 'pool-chars');
+                p.chars.forEach((name) => chips.appendChild(charChip(name)));
+                block.appendChild(chips);
+            }
             section.appendChild(block);
         });
         if (hasRecords()) {

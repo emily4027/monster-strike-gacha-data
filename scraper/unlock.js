@@ -137,6 +137,7 @@ function originals(characters, pools) {
     const collab = new Set();
     const home = new Set();
     for (const pool of pools) {
+        if (pool.kind === 'lineup') continue;   // 大名單可能混合本家與合作，不能當成本家的證據
         const ids = pool.kind === 'collab' ? collab : home;
         for (const id of pool.chars) ids.add(id);
     }

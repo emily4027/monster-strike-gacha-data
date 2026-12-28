@@ -109,7 +109,7 @@
 
 .legend-dot { background: var(--tag-color); }
 .tag-chip, .event-tag { color: var(--tag-text); background: var(--tag-bg); }
-.pool-limited { color: var(--limited-text); background: var(--limited-bg); }
+.pool-limited, .pool-badge.pool-lineup { color: var(--limited-text); background: var(--limited-bg); }
 .pool-collab { color: var(--tag-collab-text); background: var(--tag-collab-bg); }
 .status-local { background: var(--ms-text-muted); }
 
@@ -467,6 +467,22 @@
     color: var(--accent-dark);
     font-weight: 700;
 }
+
+/* 大名單的屬性分頁：五格等寬，選到的用屬性色框起來 */
+.char-big-tabs { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px; }
+.char-big-tab { display: inline-flex; align-items: baseline; justify-content: center; gap: 5px; min-height: var(--ms-control-h); padding: 7px 4px; border: 1px solid var(--ms-border); border-radius: 8px; background: var(--ms-surface); color: var(--ms-text-muted); font-size: var(--ms-fs-md); cursor: pointer; }
+.char-big-tab b { color: var(--el, var(--ms-text)); }
+.char-big-tab span { font-size: var(--ms-fs-base); font-variant-numeric: tabular-nums; }
+.char-big-tab:hover { border-color: var(--el, var(--ms-text-muted)); }
+.char-big-tab[aria-pressed="true"], .char-big-tab[aria-expanded="true"] { border-color: var(--el, var(--ms-text-muted)); background: color-mix(in srgb, var(--el, var(--ms-text-muted)) 10%, var(--ms-surface)); color: var(--ms-text); box-shadow: inset 0 0 0 1px var(--el, var(--ms-text-muted)); }
+.char-big-tab.el-fire { --el: var(--el-fire); }
+.char-big-tab.el-water { --el: var(--el-water); }
+.char-big-tab.el-wood { --el: var(--el-wood); }
+.char-big-tab.el-light { --el: var(--el-light); }
+.char-big-tab.el-dark { --el: var(--el-dark); }
+.pool-lineup .char-big-tabs { margin-top: 8px; }
+.pool-lineup .pool-chars + .pool-chars, .pool-lineup .char-big-tabs + .pool-chars { margin-top: 8px; }
+.pool-lineup-note { margin: 0 0 8px; font-size: var(--ms-fs-base); color: var(--ms-text-muted); }
 
 /* --- 管理員編輯模式 --- */
 .edit-only { display: none; }

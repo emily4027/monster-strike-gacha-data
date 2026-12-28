@@ -134,10 +134,13 @@ function collabEventName(event, title) {
 function buildItems(events, parsed, since) {
     const items = [];
     const matched = new Set();
+    const matchedLineups = new Set();
     events.forEach((event) => {
         const found = findArticle(parsed, event);
         if (!found) return;
         matched.add(event);
+        const section = found.data.daily ? dailySection(found.data, event) : found.data;
+        if (section?.lineups) matchedLineups.add(section);
         items.push({ event: { event: event.event, date: event.date, tag: event.tag, source: found.scraped.source }, data: found.data });
     });
 
@@ -164,6 +167,14 @@ function buildItems(events, parsed, since) {
     const flags = events.filter((e) => !matched.has(e))
         .sort((a, b) => a.date.localeCompare(b.date))
         .map((e) => ({ event: e.event, source: '', message: '找不到對應的官網公告（名稱或開始日和公告不同，或官網沒有另外發公告），卡池沒有更新' }));
+    // 同一篇有多場時，即使祭典對到了，也要列出沒有活動可綁的摺疊名單。
+    for (const { scraped, data } of parsed) {
+        for (const section of data.daily ? data.gachas : [data]) {
+            if (!section.lineups || matchedLineups.has(section) || (section.period || scraped).date < since) continue;
+            flags.push({ event: section.name || scraped.event, source: scraped.source,
+                message: '摺疊角色名單找不到對應的活動，沒有更新，需要手動處理' });
+        }
+    }
     return { items, flags, matched: matched.size };
 }
 

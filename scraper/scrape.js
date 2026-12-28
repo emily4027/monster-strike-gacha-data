@@ -145,7 +145,7 @@ function savePoolItems(scraped, events, linked = [], links = []) {
     linked.forEach((l) => {
         const e = findEvent(events, l.event) || l.event;
         items.push({ event: { event: e.event, date: e.date, tag: e.tag, source: e.source }, data: l.poolData });
-        if (l.poolData.limited.length === 0 && l.poolData.collab.length === 0) {
+        if (!l.poolData.daily && !l.poolData.lineups && l.poolData.limited.length === 0 && l.poolData.collab.length === 0) {
             flags.push({ event: e.event, source: e.source, message: '管理員貼上的公告裡找不到卡池的角色表，卡池沒有更新' });
         }
     });

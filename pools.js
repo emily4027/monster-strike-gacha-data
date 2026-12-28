@@ -55,7 +55,7 @@
         const toName = (c) => (ID_RE.test(c) ? String(nameOf[c] || '').trim() : c);
         return list
             .filter((p) => p && typeof p.pool === 'string' && Array.isArray(p.chars)
-                && (p.kind === 'limited' || p.kind === 'collab'))
+                && (p.kind === 'limited' || p.kind === 'collab' || p.kind === 'lineup'))
             .map((p) => ({
                 pool: p.pool,
                 kind: p.kind,
@@ -111,18 +111,21 @@
     //   合作卡池：match 本身帶年月，對到就算
     //   限定卡池：只用 months 含有活動年月的版本 (見 readPools 的說明)
     //   「2025-10月 超獸神祭×鬼滅之刃」→ [鬼滅之刃 (collab), 超獸神祭 (limited，有 2025-10 的版本時)]
-    function poolsForEvent(pools, eventName) {
+    //   lineup (只屬於那一場活動的大名單，全明星、α轉蛋…) 要呼叫端傳 { lineup: true } 才給：
+    //   還沒有大名單畫面的舊版抽卡統計，才不會把一百多隻全部攤開
+    function poolsForEvent(pools, eventName, options = {}) {
         const month = eventMonth(eventName);
         const found = [];
         const seen = new Set();
         matchingPools(pools, eventName).forEach((p) => {
             if (seen.has(p.kind + '\u0000' + p.pool)) return;
-            const use = p.kind === 'collab' ? p : limitedVersion(pools, p.pool, month, eventName);
+            const use = p.kind !== 'limited' ? p : limitedVersion(pools, p.pool, month, eventName);
             if (!use) return;
             seen.add(p.kind + '\u0000' + p.pool);
             found.push(use);
         });
-        return [...found.filter((p) => p.kind === 'collab'), ...found.filter((p) => p.kind === 'limited')];
+        return [...found.filter((p) => p.kind === 'collab'), ...found.filter((p) => p.kind === 'limited'),
+            ...(options.lineup ? found.filter((p) => p.kind === 'lineup') : [])];
     }
 
     const isSpecialLimitedPool = (name) => /世代|精選角色/.test(name);

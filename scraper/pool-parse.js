@@ -11,6 +11,7 @@
 //   - 卡池依每期公告各自一個版本：限定卡池的版本記下它是哪幾個月 (months)，活動只用自己那個月的版本。
 //     名單和某一期相同時把月份加進那個版本；同一個月已經有不同名單的版本時不寫，只標出來
 //   - 合作卡池依「年-月月+作品名」對應單一期活動，名單不同時直接改那一筆
+//   - lineup 是單場活動的摺疊名單，依「年-月月=活動全名」對應，常駐保留名稱
 //   - 名稱和既有角色相似但不同 (只差一個中文字) 時標出來，不自己判斷成同一隻
 //   - 解析不確定 (格式不同、找不到★6、名單黏在一起拆不開、段落不只一個) 時只標出來，不寫入
 'use strict';
@@ -476,6 +477,54 @@ const isCollabRarity = (rarity) => {
     return isStar6Base(rarity) || /^★5(?:.*前)?$/.test(s);
 };
 
+// 一個屬性或月份一組。任一組讀不全，整張表交給管理員確認。
+function lineupGroups(table) {
+    const groups = [];
+    const rows = tableRows(table);
+    if (rows.length !== (table.match(/<tr\b/gi) || []).length) return [];
+    for (const cells of rows) {
+        if (cells.length !== 1) return [];
+        const text = cellText(cells[0].html).trim();
+        const element = text.match(ELEMENT_HEADER_RE);
+        if (element || /^(?:0?[1-9]|1[012])月$/.test(text)) {
+            groups.push({ element: element?.[1] || '', names: [] });
+            continue;
+        }
+        // 單人一格時半形空白仍是名稱的一部分。編號格式不可當作名稱寫入。
+        const names = text.split(/[　\r\n\u0001]+/).map(n => n.trim()).filter(Boolean);
+        if (!groups.length || !names.length || /屬性$|^\d+月$/.test(text)
+            || names.some(n => !poolKey(n) || /^c\d{4,}$/.test(n))) return [];
+        groups.at(-1).names.push(...names);
+    }
+    return groups;
+}
+
+// 只認名單標題緊接的表格，不能跳過壞掉的段落去借下一張表。
+// 取走摺疊表，避免屬性標題也被當成一般限定表的屬性資料。
+function readLineups(html) {
+    const lists = [];
+    if (!html.includes('角色名單')) return { lists, rest: html };
+    html = html.replace(/<(script|style|noscript|template)\b[^>]*>[\s\S]*?<\/\1>|<!--[\s\S]*?-->/gi, '');
+    const marker = /▼\s*「([^「」<>]+)」([^<>▼]*?)角色名單[（(]點擊展開[）)]/gi;
+    const adjacent = /^(?:\s*<\/?(?:a|div|span|p|strong|br)\b[^>]*>)*\s*(<table\b[^>]*>(?:(?!<table\b|▼)[\s\S])*?<\/table>)/i;
+    let rest = '';
+    let start = 0;
+    for (const m of html.matchAll(marker)) {
+        const before = html.slice(start, m.index);
+        rest += before;
+        start = m.index + m[0].length;
+        const table = html.slice(start).match(adjacent);
+        if (table) start += table[0].length;
+        const turn = m[2].match(/^第(\d+)次10連轉蛋[・･]★6$/);
+        const supported = m[2] === '的限定' || (turn && Number(turn[1]) === lists.length + 1);
+        const groups = supported && table ? lineupGroups(table[1]) : [];
+        const heading = [...before.matchAll(/<h2\b[^>]*>([\s\S]*?)<\/h2>/gi)].at(-1);
+        const section = heading && plainText(heading[1]).match(/「([^「」]+)」/)?.[1];
+        lists.push({ title: decodeEntities(m[1]), section, groups });
+    }
+    return { lists, rest: rest + html.slice(start) };
+}
+
 // 公告 → 卡池需要的資料 (存起來，之後再和 pools.json 比對)
 //   elementOf：{ 名稱: 屬性 }，來自限定角色名單的文字顏色、屬性表頭、合作角色表的屬性欄
 function extractPoolData(html) {
@@ -484,17 +533,20 @@ function extractPoolData(html) {
         // 各段獨立讀表，只採用表頭明確對到該場的唯一名單。
         const limited = [];
         const elementOf = {};
-        const gachas = daily.map(({ name, period, body }) => {
-            const tables = parseLimitedTables(body);
+        const gachas = daily.map(({ name, period, body, section }) => {
+            const { lists } = readLineups(section);
+            const tables = parseLimitedTables(lists.length ? readLineups(body).rest : body);
             const [list] = tables.limited;
             if (tables.limited.length === 1 && list.poolName && list.poolName === name.split(/[～〜~]/)[0]) {
                 limited.push({ ...list, section: name });
                 Object.assign(elementOf, tables.elementOf);
             }
-            return { name, period };
+            return { name, period, ...(lists.length ? { lineups: lists } : {}) };
         });
         return { daily: true, gachas, limited, elementOf, elements: {}, elementOfLow: {}, collab: [], unread: [], unknown: [] };
     }
+    const { lists, rest } = readLineups(html);
+    html = rest;
     const tables = parseLimitedTables(html);
     const { elements, elementOf } = tables;
     // 沒有限定角色表的公告 (季節限定等新系列轉蛋) 才看小標題的名單
@@ -510,7 +562,8 @@ function extractPoolData(html) {
         const target = isCollabRarity(r.rarity) ? elementOf : elementOfLow;
         if (!target[r.name]) target[r.name] = r.element;
     }));
-    return { limited, elements, elementOf, elementOfLow, collab, gachas: sections.gachas, unread: sections.unread, unknown: sections.unknown };
+    return { limited, elements, elementOf, elementOfLow, collab, gachas: sections.gachas, unread: sections.unread, unknown: sections.unknown,
+        ...(lists.length ? { lineups: lists } : {}) };
 }
 
 // 小標題的名單也看「介紹在轉蛋中登場的期間限定角色」段落：名稱沒有 α 的期間限定特別造型靠這段認出來 (記在 specials)
@@ -566,10 +619,10 @@ function splitGlued(name, known) {
     return parts && parts.length >= 2 ? parts : null;
 }
 
-// 所有卡池出現過的角色：比對用名稱 → 原本的寫法
+// 限定及合作卡池出現過的角色：比對用名稱 → 原本的寫法
 function knownNames(data) {
     const map = new Map();
-    readPools(data).forEach((p) => p.chars.forEach((c) => {
+    readPools(data).filter(p => p.kind !== 'lineup').forEach((p) => p.chars.forEach((c) => {
         const k = poolKey(c);
         if (k && !map.has(k)) map.set(k, c);
     }));
@@ -1152,9 +1205,58 @@ function planHonke(poolsData, item, earlierFlags) {
     return { ...r, flags: [...flags, ...r.flags] };
 }
 
-// 一期活動 → 卡池的變動 { data, changes, flags }
-//   本家活動：本家限定卡池
-//   合作活動：合作卡池；活動名稱也對到本家限定卡池時 (合作祭典) 再更新本家限定卡池，兩種卡池分開
+// 摺疊標題有時略去前綴，或把驚嘆號、波浪號隔開的詞組換序。
+function lineupMatches(name, title) {
+    const key = matchKey(name);
+    const short = matchKey(title);
+    if (!short) return false;
+    if (key === short) return true;
+    if (short !== '轉蛋' && matchKey(name.replace(/^[^！!]+[！!]/, '')) === short) return true;
+    const parts = s => s.split(/[！!～〜~\s]+/).map(matchKey).filter(Boolean).sort();
+    return parts(name).join('|') === parts(title).join('|');
+}
+
+function planLineup(data, event, lists) {
+    const month = eventMonth(event.event);
+    const pool = event.event.replace(/^\d{4}-\d{1,2}月\s*/, '');
+    const eventName = pool.replace(/ \(\d+\/\d+\)$/, '');
+    const flags = [];
+    const flag = message => flags.push({ event: event.event, source: event.source, message });
+    if (!month || event.unlogged || !lists.length || lists.some(l => !lineupMatches(eventName, l.title)
+        || (l.section && !lineupMatches(l.section, l.title))
+        || !l.groups.length || l.groups.some(g => !g.names.length))) {
+        flag('摺疊角色名單無法對應活動或有段落讀不到，沒有更新，需要手動處理');
+        return result(data, null, flags);
+    }
+    const names = new Map();
+    for (const group of lists.flatMap(l => l.groups)) {
+        for (const raw of group.names) {
+            const known = overrides.lineupNames?.get(poolKey(raw));
+            const name = known?.name || raw;
+            if (group.element && known?.element && group.element !== known.element) {
+                flag(`「${name}」的屬性：${known.id ? '名冊' : '屬性表'}是${known.element}，這篇公告是${group.element}（沒有改，請確認）`);
+            }
+            if (!known && !names.has(poolKey(name))) {
+                headingRegulars.set(poolKey(name), name);
+                const similar = (overrides.lineupSpellings || []).filter(n => differsByOneCjk(name, n));
+                if (similar.length) flag(`「${name}」和既有的「${similar.join('」「')}」只差一個字，請確認是不是同一隻`);
+            }
+            names.set(poolKey(name), name);
+        }
+    }
+    const chars = [...names.values()];
+    const match = [`${month}月=${pool}`];
+    const pools = [...(data.pools || [])];
+    const index = pools.findIndex(p => p.kind === 'lineup' && p.match?.includes(match[0]));
+    const old = pools[index];
+    if (old && sameSet(chars, old.chars)) return result(data, null, flags);
+    const entry = { pool, kind: 'lineup', match, source: event.source, chars };
+    pools[old ? index : pools.length] = entry;
+    return result({ ...data, pools }, { type: old ? 'update-lineup' : 'new-lineup', pool, chars,
+        event: event.event, source: event.source, ...(old ? diffNames(chars, old.chars) : { added: [], removed: [] }) }, flags);
+}
+
+// 一期活動 → 限定及合作卡池的變動 { data, changes, flags }
 function planOne(poolsData, item) {
     if (item.data.daily) {
         const { event, data } = item;
@@ -1210,11 +1312,18 @@ function planPoolChanges(poolsData, items, nameOverrides) {
     let data = poolsData;
     const changes = [];
     const flags = [];
+    const apply = r => {
+        data = r.data;
+        changes.push(...r.changes);
+        flags.push(...r.flags);
+    };
     [...items].sort((a, b) => String(a.event.date).localeCompare(String(b.event.date))).forEach((item) => {
-        const result = planOne(data, item);
-        data = result.data;
-        changes.push(...result.changes);
-        flags.push(...result.flags);
+        const section = item.data.daily ? dailySection(item.data, item.event) : item.data;
+        const lists = section?.lineups;
+        const hasTable = item.data.daily ? item.data.limited.some(l => l.section === section?.name)
+            : item.data.limited?.length || item.data.collab?.length;
+        if (!lists || hasTable) apply(planOne(data, item));
+        if (lists) apply(planLineup(data, item.event, lists));
     });
     return { data, changes, flags, regulars: [...headingRegulars.values()] };
 }
@@ -1264,6 +1373,11 @@ function mergeElements(elements, items, poolsData, nameOverrides) {
 
 // pools.json 的寫法：一個卡池一行，欄位順序照原本；names (編號 → 名稱) 放最後，一個編號一行
 function formatPoolsJson(data) {
+    if (data.說明 && data.pools?.some(p => p.kind === 'lineup') && !data.說明.includes('lineup')) {
+        data = { ...data, 說明: data.說明.replace('collab (合作活動的角色)。',
+            'collab (合作活動的角色) / lineup (只屬於單場活動的名單，match 用「年-月月=活動全名」)。')
+            .replace('chars 是角色名冊 (characters.json) 的編號', 'chars 是角色名冊 (characters.json) 的編號，lineup 中名冊以外的角色直接寫名稱') };
+    }
     const value = (v) => (Array.isArray(v) ? `[${v.map((x) => JSON.stringify(x)).join(', ')}]` : JSON.stringify(v));
     const line = (p) => `{${Object.entries(p).map(([k, v]) => `${JSON.stringify(k)}: ${value(v)}`).join(', ')}}`;
     const head = Object.entries(data).filter(([k]) => k !== 'pools' && k !== 'names').map(([k, v]) => `  ${JSON.stringify(k)}: ${JSON.stringify(v)},`);
@@ -1273,6 +1387,8 @@ function formatPoolsJson(data) {
 
 // PR 說明 / 紀錄用的 Markdown
 const TYPE_LABELS = {
+    'new-lineup': '新增活動名單',
+    'update-lineup': '修改活動名單',
     'add-version': '新增限定卡池版本',
     'add-month': '限定卡池加上這個月',
     'inherit': '限定卡池沿用之前的名單',
@@ -1291,7 +1407,7 @@ function describePoolChanges({ changes, flags }) {
         lines.push(`- **${TYPE_LABELS[c.type]}「${c.pool}」**${c.label ? `（${c.label}）` : ''}${since} ← ${c.event} [公告](${c.source})`);
         if (c.added.length) lines.push(`  - 多了：${c.added.join('、')}`);
         if (c.removed.length) lines.push(`  - 少了：${c.removed.join('、')}`);
-        lines.push(`  - 名單：${c.chars.join('、')}`);
+        lines.push(c.type.endsWith('-lineup') ? `  - 共 ${c.chars.length} 隻` : `  - 名單：${c.chars.join('、')}`);
     };
     const logged = changes.filter((c) => !c.unlogged);
     const unlogged = changes.filter((c) => c.unlogged);

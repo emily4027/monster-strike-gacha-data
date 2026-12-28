@@ -442,7 +442,7 @@
     }
     if (root.document && root.addEventListener) initPageBar();
 
-    const poolsForEventCount = (pools, eventName) => root.CharacterPools.poolsForEvent(pools, eventName).length;
+    const poolsForEventCount = (pools, eventName) => root.CharacterPools.poolsForEvent(pools, eventName, { lineup: true }).length;
 
     root.Shared = {
         GACHA_LOCAL_KEY, THIS_TOOL,

@@ -205,6 +205,7 @@
             if (!dates.has(name) || date > dates.get(name)) dates.set(name, date);
         };
         pools.forEach((p) => {
+            if (p.kind === 'lineup') return;
             if (p.kind === 'limited') {
                 if (!p.months.length && !isSpecialLimitedPool(p.pool) && !permanent.has(p.pool)) permanent.set(p.pool, permanent.size);
                 keepLatest(limitedDates, p.pool, p.months[p.months.length - 1] || '');

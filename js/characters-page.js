@@ -624,7 +624,8 @@ document.addEventListener('DOMContentLoaded', () => {
             try { committedPools = rawData || await S.loadPoolsData(); }
             catch (e) { console.warn('[DATA] 讀不到 pools.json', e); }
         }
-        return S.loadPools({ rawData: S.loadPoolsData ? committedPools : undefined, rawVariant: true });
+        const list = await S.loadPools({ rawData: S.loadPoolsData ? committedPools : undefined, rawVariant: true });
+        return list.filter(p => p.kind !== 'lineup');
     }
 
     // 存一個修改；成功後卡池的名稱和屬性顏色也跟著更新。回傳有沒有存成功

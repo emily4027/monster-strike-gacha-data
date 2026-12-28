@@ -158,7 +158,7 @@
     }
 
     // 爬蟲用的格式 (chars 是名稱) → pools.json (chars 是編號，另外附上 names：編號 → 名稱)
-    //   名冊沒有的名稱編新的編號 (標 new，等管理員確認)。回傳 { pools, data (名冊), added: [{ id, name, pool }] }
+    //   名冊沒有的名稱編新的編號 (標 new，等管理員確認)，lineup 直接保留名稱。回傳 { pools, data (名冊), added: [{ id, name, pool }] }
     //   names 是給直接讀 pools.json 的程式用的 (抽卡統計的角色按鈕)，每次寫檔時從名冊重新產生
     function poolsToIds(namePools, data) {
         let roster = { ...data, characters: [...listOf(data)] };
@@ -169,6 +169,7 @@
             ...p,
             chars: (p.chars || []).map((name) => {
                 let c = byKey.get(poolKey(name));
+                if (!c && p.kind === 'lineup') return name;
                 if (!c) {
                     const result = addCharacter(roster, name, '', { new: true });
                     roster = result.data;
@@ -1520,7 +1521,9 @@
                 const chars = [];
                 (p.chars || []).forEach((id) => {
                     let to = ID_RE.test(id) ? mergeTarget(resolved.merged, id) : id;
-                    if (!byId.has(to)) {
+                    if (p.kind === 'lineup' && !ID_RE.test(id)) {
+                        to = rosterByKey.get(poolKey(id))?.id || id;
+                    } else if (!byId.has(to)) {
                         const owner = oldNames[to] && rosterByKey.get(poolKey(oldNames[to]));
                         orphans.push({ pool: p.pool, month: p.month, id: to, name: oldNames[to] || '', into: owner ? owner.id : null });
                         if (!owner) return;
@@ -1532,7 +1535,7 @@
             })
         };
         const names = {};
-        remapped.pools.forEach((p) => p.chars.forEach((id) => { names[id] = byId.get(id).name; }));
+        remapped.pools.forEach((p) => p.chars.forEach((id) => { if (byId.has(id)) names[id] = byId.get(id).name; }));
         remapped.names = Object.fromEntries(Object.entries(names).sort(([a], [b]) => a.localeCompare(b)));
         // 沿用修改檔的計數：包含已套用、尚未清除，或這次遇到衝突的項目。
         const changed = Object.keys(edits.chars).length + Object.keys(edits.merged).length + added + edits.distinct.length

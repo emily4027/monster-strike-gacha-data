@@ -82,11 +82,17 @@ test('characters.json：沒有問題，重新輸出和原本的檔案一字不�
     assert.equal(R.formatRoster(data), text);
 });
 
-test('pools.json：只用名冊有的編號，附的 names 和名冊一致', () => {
+test('pools.json：只用名冊有的編號 (大名單的常駐角色寫名稱，要查得到屬性表)，附的 names 和名冊一致', () => {
     const roster = JSON.parse(read('characters.json'));
     const text = read('pools.json');
     const pools = JSON.parse(text);
-    pools.pools.forEach((p) => p.chars.forEach((c) => assert.match(c, R.ID_RE, p.pool)));
+    const table = JSON.parse(read('elements.json')).elements;
+    pools.pools.forEach((p) => p.chars.forEach((c) => {
+        if (p.kind === 'lineup' && !R.ID_RE.test(c)) {
+            assert.ok(Object.hasOwn(table, c), `${p.pool}：${c} 不在屬性表`);
+            assert.equal(R.findCharacter(roster, c), null, `${p.pool}：${c} 在名冊裡，要寫編號`);
+        } else assert.match(c, R.ID_RE, p.pool);
+    }));
     const again = R.poolsToIds(R.poolsToNames(pools, roster), roster);
     assert.deepEqual(again.added, []);
     assert.equal(formatPoolsJson(again.pools), text);
