@@ -1,6 +1,55 @@
 {
   "events": [
     {
+      "date": "2026-12-31",
+      "endDate": "2026-12-31",
+      "event": "2026-12月 全明星大集合感謝After Party 瞄準屬性！保證限定10連轉蛋",
+      "source": "https://www.monster-strike.com.tw/news/20261228_01.html",
+      "tag": "honke"
+    },
+    {
+      "date": "2026-12-31",
+      "endDate": "2026-12-31",
+      "event": "2026-12月 可抽2次！保證★6全明星大集合感謝轉蛋～跨年日限定～",
+      "source": "https://www.monster-strike.com.tw/news/20261228_01.html",
+      "tag": "honke"
+    },
+    {
+      "date": "2026-12-31",
+      "endDate": "2026-12-31",
+      "event": "2026-12月 激獸神祭～年底倒數特別篇～",
+      "source": "https://www.monster-strike.com.tw/news/20261228_01.html",
+      "tag": "honke"
+    },
+    {
+      "date": "2026-12-30",
+      "endDate": "2026-12-30",
+      "event": "2026-12月 2026回顧轉蛋",
+      "source": "https://www.monster-strike.com.tw/news/20261228_01.html",
+      "tag": "honke"
+    },
+    {
+      "date": "2026-12-30",
+      "endDate": "2026-12-30",
+      "event": "2026-12月 彩獸神祭 (12/30)",
+      "source": "https://www.monster-strike.com.tw/news/20261228_01.html",
+      "tag": "honke"
+    },
+    {
+      "date": "2026-12-29",
+      "endDate": "2026-12-29",
+      "event": "2026-12月 今年最後機會！必出未獲得角色轉蛋",
+      "source": "https://www.monster-strike.com.tw/news/20261228_01.html",
+      "tag": "honke"
+    },
+    {
+      "date": "2026-12-29",
+      "endDate": "2026-12-29",
+      "event": "2026-12月 保證1體！α轉蛋",
+      "source": "https://www.monster-strike.com.tw/news/20261228_01.html",
+      "tag": "honke"
+    },
+    {
       "date": "2026-12-24",
       "endDate": "2026-12-25",
       "event": "2026-12月 怪物彈珠世代2015 〜妲己篇〜",
@@ -1260,6 +1309,6 @@
     }
   ],
   "updatedAt": {
-    "__timestamp__": "2026-12-23T17:15:55.788Z"
+    "__timestamp__": "2026-12-28T16:30:21.185Z"
   }
 }
