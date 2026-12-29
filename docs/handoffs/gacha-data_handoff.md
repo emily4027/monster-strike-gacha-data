@@ -89,7 +89,7 @@
 
 
 ## 2026-12-18 交接（local_20a27167 → 下一任）
-現況：1.21.0 上線（tag v1.21.0），263 測試全過，沒有未提交的改動。細節看 `docs/notes/gacha-data/2026-12-18-一篇公告多個轉蛋.md` 與 CHANGELOG 1.19.0～1.21.0；清查表在共用筆記 `C:\Users\ongvi\AppData\Local\Claude-Data\claude_pzs8sxrjxfjjc\side-session-notes\local_8de86761-5695-405f-8504-a0c7f046a48a\gacha-data_複刻清查_2026-12-18.md`。
+現況：1.21.0 上線（tag v1.21.0），263 測試全過，沒有未提交的改動。細節看 `docs/notes/gacha-data/2026-12-18-一篇公告多個轉蛋.md` 與 CHANGELOG 1.19.0～1.21.0；清查表在共用筆記 `%USERPROFILE%\AppData\Local\Claude-Data\claude_pzs8sxrjxfjjc\side-session-notes\local_8de86761-5695-405f-8504-a0c7f046a48a\gacha-data_複刻清查_2026-12-18.md`。
 
 使用者 12-18 已決定：
 - 一篇公告裡分開、不互通的轉蛋（公告寫互不轉出、有自己的轉蛋段落）= 各自一場活動、一個卡池；復刻池命名「原卡池名稱（年-月 複刻）」。同一個轉蛋裡的舊彈（同段落第2張表）仍是同一活動。
