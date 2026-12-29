@@ -1,6 +1,13 @@
 {
   "events": [
     {
+      "date": "2027-01-01",
+      "endDate": "2027-01-07",
+      "event": "2027-01月 新年！特別額外附贈 超獸神祭",
+      "source": "https://www.monster-strike.com.tw/news/20261229_01.html",
+      "tag": "honke"
+    },
+    {
       "date": "2026-12-31",
       "endDate": "2026-12-31",
       "event": "2026-12月 全明星大集合感謝After Party 瞄準屬性！保證限定10連轉蛋",
@@ -1309,6 +1316,6 @@
     }
   ],
   "updatedAt": {
-    "__timestamp__": "2026-12-28T16:30:21.185Z"
+    "__timestamp__": "2026-12-29T12:36:23.291Z"
   }
 }
