@@ -587,6 +587,28 @@ test('「介紹在轉蛋中登場的期間限定角色」段落的特別造型�
     assert.deepEqual(X.extractPoolData(html.slice(html.indexOf('<p>'))).limited.flatMap((l) => l.names).includes('飛舞於球場之音樂的大天使 聖德芬'), false);
 });
 
+test('「新年造型的「A」和「B」期間限定登場！」段落的特別造型也算這期卡池，和本尊分開，屬性看文字顏色', () => {
+    const html = '<table><tbody><tr><th>「超獸神祭」限定角色</th></tr><tr><td>正宗　莫比烏斯　久遠</td></tr></tbody></table>'
+        + '<p>限定角色的的「莫比烏斯」和「久遠」也是轉出對象。</p>'
+        + '<h3>新年造型的「莫比烏斯」和「久遠」期間限定登場！</h3><p><img></p>'
+        + '<p><span style="color: rgb(255, 0, 0);">★6 初夢世界的「開運屋」 莫比烏斯</span><br><span style="color: rgb(255, 0, 0);">（真獸神化）</span></p>'
+        + '<p>「初夢世界的「開運屋」 莫比烏斯」在性能和數值上跟「夢世界的「萬事屋」 莫比烏斯」同樣。</p>'
+        + '<p><span style="color: rgb(51, 102, 255);">★6 久遠：迎春</span><br><span style="color: rgb(51, 102, 255);">（真獸神化）</span></p>'
+        + '<p>★6 沒有顏色的造型<br>（獸神化）</p>'
+        + '<h3>關於額外附贈</h3><p>★6 別的角色<br>（獸神化）</p>';
+    const data = X.extractPoolData(html);
+    assert.deepEqual(data.limited[0].names, ['正宗', '莫比烏斯', '久遠', '初夢世界的「開運屋」 莫比烏斯', '久遠：迎春', '沒有顏色的造型']);
+    assert.equal(data.elementOf['初夢世界的「開運屋」 莫比烏斯'], '火');
+    assert.equal(data.elementOf['久遠：迎春'], '水');
+    assert.equal('沒有顏色的造型' in data.elementOf, false);
+    // 造型的語音、冒險期間限定登場不是角色，不讀
+    ['語音組合', '冒險'].forEach((what) => assert.equal(X.extractPoolData(html.replace('期間限定登場', `${what}期間限定登場`)).limited[0].names.length, 3));
+    // 同一段用換行分開的兩隻，各算一隻
+    const lines = '<table><tbody><tr><th>「激獸神祭」限定角色</th></tr><tr><td>阿露卡</td></tr></tbody></table>'
+        + '<h3>介紹在轉蛋中登場的期間限定角色</h3><p>火屬性 ★6 甲<br>（獸神化）\n光屬性 ★6 乙<br>（獸神化）</p>';
+    assert.deepEqual(X.extractPoolData(lines).limited[0].names, ['阿露卡', '甲', '乙']);
+});
+
 // ---- 新系列轉蛋：一隻一隻看是不是限定 (名稱有 α 才算，其他當常駐) ----
 const NEW_SERIES = (heads, extra = '') => '<p>三位新登場的角色「鄭和」、「伊能忠敬」跟「甲α」</p><h4>新系列轉蛋活動</h4><h4>新登場角色介紹！</h4>' + heads + extra;
 

@@ -151,8 +151,10 @@ function rateUpSpecials(lines) {
 // 「介紹在轉蛋中登場的期間限定角色」段落 (到下一個標題為止) 裡的角色：
 //   「光屬性 ★6 飛舞於球場之音樂的大天使 聖德芬<br>（獸神化・改）」→ { name, element }。名稱就是轉出來的那個形態 (特別造型)
 //   gacha：段落前後「在轉蛋「激獸神祭」中登場」寫的轉蛋名稱 (沒有時空字串)
-const PERIOD_SECTION_RE = /轉蛋中登場的期間限定角色/;
-const PERIOD_CHAR_RE = /^([火水木光闇])屬性\s*★6\s*(.+?)\s*[（(][^（）()]*(?:獸神化|神化|進化)[^（）()]*[）)]$/;
+//   「新年造型的「莫比烏斯」和「久遠」期間限定登場！」段落 (2027-01 超獸神祭) 也一樣，只是沒寫屬性：
+//   「★6 久遠：迎春<br>（真獸神化）」，屬性看文字顏色
+const PERIOD_SECTION_RE = /轉蛋中登場的期間限定角色|造型的?「[^「」]+」(?:[和與及跟、]?\s*「[^「」]+」)*\s*期間限定登場/;
+const PERIOD_CHAR_RE = /^(?:([火水木光闇])屬性\s*)?★6\s*(.+?)\s*[（(][^（）()]*(?:獸神化|神化|進化)[^（）()]*[）)]$/;
 function periodSections(html) {
     const text = String(html);
     const headings = [...text.matchAll(/<(h[1-6])\b[^>]*>([\s\S]*?)<\/\1>/gi)];
@@ -162,11 +164,11 @@ function periodSections(html) {
         const body = text.slice(start, i + 1 < headings.length ? headings[i + 1].index : text.length);
         const before = text.slice(i > 0 ? headings[i - 1].index : 0, h.index);
         const g = plainText(before + body).match(/轉蛋「([^「」]+)」/);
-        const names = decodeEntities(body.replace(/<br\s*\/?>/gi, ' ').replace(/<\/p>|<\/div>|<\/li>/gi, '\n').replace(/<[^>]+>/g, ''))
-            .replace(/ /g, ' ').split('\n')
-            .map((line) => line.trim().replace(/\s+/g, ' ').match(PERIOD_CHAR_RE))
-            .filter(Boolean)
-            .map((m) => ({ element: m[1], name: m[2].trim() }));
+        const names = body.split(/<\/p>|<\/div>|<\/li>|\n/i).flatMap((part) => {
+            const line = decodeEntities(part.replace(/<br\s*\/?>/gi, ' ').replace(/<[^>]+>/g, '')).replace(/\s+/g, ' ').trim();
+            const m = line.match(PERIOD_CHAR_RE);
+            return m ? [{ element: m[1] || Object.values(cellElements(part))[0] || '', name: m[2].trim() }] : [];
+        });
         return names.length ? [{ gacha: g ? g[1].trim() : '', names }] : [];
     });
 }
@@ -234,7 +236,7 @@ function parseLimitedTables(html) {
     if (limited.length > 0) periodSections(html).forEach(({ gacha, names }) => {
         const list = limited.find((l) => gacha && poolKey(l.poolName) === poolKey(gacha)) || limited[0];
         specials.push({ list, names: names.map((n) => n.name) });
-        names.forEach((n) => { elementOf[n.name] = n.element; });
+        names.forEach((n) => { if (n.element) elementOf[n.name] = n.element; });
     });
     // 特別造型加在名單最後。公告的名單裡已經有同一隻時不加：名稱相同，或這個名稱的每一段都在某個名稱裡
     // (官網漏字：「賜予神之光開啟天國者 MV」，後面的期間限定角色表是「賜予神之光開啟天國者 烏列爾 MV」)
@@ -572,7 +574,7 @@ function withPeriodSections(lists, html, elementOf) {
     periodSections(html).forEach(({ gacha, names }) => {
         const list = lists.find((l) => gacha && poolKey(l.poolName) === poolKey(gacha)) || lists[0];
         names.forEach((n) => {
-            elementOf[n.name] = n.element;
+            if (n.element) elementOf[n.name] = n.element;
             list.specials = [...(list.specials || []), n.name];
             if (!list.names.some((x) => poolKey(x) === poolKey(n.name))) list.names.push(n.name);
         });
